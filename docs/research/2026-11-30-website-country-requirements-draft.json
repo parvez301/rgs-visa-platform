@@ -1,0 +1,10 @@
+{
+  "_note": "Draft checklists (Indian passport, tourist trip) for the 7 website countries that had none. A starting point for ops to verify against the official site before relying on it.",
+  "HK": ["Passport (valid 6+ months)", "Pre-arrival Registration (PAR) approval slip", "Return or onward flight ticket", "Hotel booking or address of stay", "Proof of funds (bank statement, last 3 months)"],
+  "ID": ["Passport (valid 6+ months, 1 blank page)", "e-VOA approval printout (or pay on arrival)", "Return or onward flight ticket", "Hotel booking or address of stay", "Proof of funds (bank statement, last 3 months)", "All Indonesia arrival declaration"],
+  "LK": ["Passport (valid 6+ months)", "ETA approval printout", "Return or onward flight ticket", "Hotel booking or address of stay", "Proof of funds (bank statement, last 3 months)"],
+  "MV": ["Passport (valid 6+ months, 1 blank page)", "Confirmed hotel or resort booking", "Return or onward flight ticket", "IMUGA traveller declaration (within 96 hours before arrival)", "Proof of funds (bank statement, last 3 months)"],
+  "MY": ["Passport (valid 6+ months)", "Malaysia Digital Arrival Card (MDAC, within 3 days before arrival)", "Return or onward flight ticket", "Hotel booking or address of stay", "Proof of funds (bank statement, last 3 months)"],
+  "NP": ["Indian passport or Voter ID (Election Commission card)", "Birth certificate or school ID (children under 15)", "Flight ticket or travel itinerary", "Hotel booking or address of stay"],
+  "TH": ["Passport (valid 6+ months)", "Thailand Digital Arrival Card (TDAC, within 3 days before arrival)", "Return or onward flight ticket", "Hotel booking or address of stay", "Proof of funds (THB 20,000 per person or equivalent)"]
+}
