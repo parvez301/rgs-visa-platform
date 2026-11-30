@@ -89,6 +89,7 @@ export type CrmEventType =
   | "CASE_CREATED"
   | "CASE_STATUS_CHANGED"
   | "CUSTODY_CHANGED"
+  | "COURIER_CHANGED"
   | "BILLING_CHANGED"
   | "CASE_UPDATED"
   | "APPLICANT_OUTCOME_CHANGED"
@@ -572,6 +573,18 @@ export const crmClient = {
     );
   },
 
+  setCourier(
+    idToken: string,
+    caseId: string,
+    applicantRef: string,
+    input: crm.SetApplicantCourierBody,
+  ): Promise<crm.CrmCase> {
+    return apiFetch<crm.CrmCase>(
+      `${CRM_BASE}/cases/${encodeURIComponent(caseId)}/applicants/${encodeURIComponent(applicantRef)}/courier`,
+      { method: "PUT", body: input, idToken },
+    );
+  },
+
   setOutcome(
     idToken: string,
     caseId: string,
@@ -619,6 +632,13 @@ export const crmClient = {
   },
 
   listPartners,
+
+  /** CRM-121: cases per status, tenant-wide. A status with no cases is absent. */
+  getCaseStatusCounts(
+    idToken: string,
+  ): Promise<{ counts: Partial<Record<crm.CaseStatus, number>>; total: number }> {
+    return apiFetch(`${CRM_BASE}/case-status-counts`, { idToken });
+  },
 
   listDestinationCountries(idToken: string): Promise<{ countries: DestinationCountryOption[] }> {
     return apiFetch(`${CRM_BASE}/destination-countries`, { idToken });

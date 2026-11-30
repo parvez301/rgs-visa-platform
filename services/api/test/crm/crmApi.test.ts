@@ -475,6 +475,91 @@ describe("crm admin routes", () => {
     expect(moved.payload.applicants[0].custody).toBe("WITH_RGS");
   });
 
+  it("CRM-118: sets and clears an applicant's courier through PUT, and 400s an unknown courier", async () => {
+    const context = await buildTestContext();
+    const router = buildRouter(context);
+    const partner = await call(router, "POST", "/api/v1/admin/crm/partners", {
+      canonicalName: "Ozzy Travels",
+    });
+    const travellerId = await seedTraveller(router, "Umesh Kumar Yadav");
+    const created = await call(router, "POST", "/api/v1/admin/crm/cases", {
+      caseRef: "31378",
+      caseType: "VISA",
+      partnerId: partner.payload.partnerId,
+      destinationCountry: "BH",
+      visaType: "EVISA_TOURIST",
+      receivedDate: "2026-01-02",
+      applicants: [{ applicantRef: "31378", travellerId }],
+    });
+    const courierPath = `/api/v1/admin/crm/cases/${created.payload.caseId}/applicants/31378/courier`;
+
+    const couriered = await call(router, "PUT", courierPath, { courierMode: "SPEEDPOST", trackingNumber: "EE123IN" });
+    expect(couriered.statusCode).toBe(200);
+    expect(couriered.payload.applicants[0]).toMatchObject({ courierMode: "SPEEDPOST", trackingNumber: "EE123IN" });
+
+    const cleared = await call(router, "PUT", courierPath, { courierMode: null });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.payload.applicants[0].courierMode).toBeUndefined();
+
+    const unknown = await call(router, "PUT", courierPath, { courierMode: "FEDEX" });
+    expect(unknown.statusCode).toBe(400);
+  });
+
+  it("CRM-121: counts cases per status through GET /case-status-counts", async () => {
+    const context = await buildTestContext();
+    const router = buildRouter(context);
+    const partner = await call(router, "POST", "/api/v1/admin/crm/partners", {
+      canonicalName: "Ozzy Travels",
+    });
+    const travellerId = await seedTraveller(router, "Umesh Kumar Yadav");
+    for (const caseRef of ["41001", "41002"]) {
+      await call(router, "POST", "/api/v1/admin/crm/cases", {
+        caseRef,
+        caseType: "VISA",
+        partnerId: partner.payload.partnerId,
+        destinationCountry: "BH",
+        visaType: "EVISA_TOURIST",
+        receivedDate: "2026-01-02",
+        applicants: [{ applicantRef: caseRef, travellerId }],
+      });
+    }
+
+    const counted = await call(router, "GET", "/api/v1/admin/crm/case-status-counts");
+    expect(counted.statusCode).toBe(200);
+    expect(counted.payload).toEqual({ counts: { NEW: 2 }, total: 2 });
+  });
+
+  it("CRM-120: adds a custom-named line item through POST /line-items", async () => {
+    const context = await buildTestContext();
+    const router = buildRouter(context);
+    const partner = await call(router, "POST", "/api/v1/admin/crm/partners", {
+      canonicalName: "Ozzy Travels",
+    });
+    const travellerId = await seedTraveller(router, "Umesh Kumar Yadav");
+    const created = await call(router, "POST", "/api/v1/admin/crm/cases", {
+      caseRef: "31379",
+      caseType: "VISA",
+      partnerId: partner.payload.partnerId,
+      destinationCountry: "BH",
+      visaType: "EVISA_TOURIST",
+      receivedDate: "2026-01-02",
+      applicants: [{ applicantRef: "31379", travellerId }],
+    });
+    const lineItemsPath = `/api/v1/admin/crm/cases/${created.payload.caseId}/line-items`;
+
+    const added = await call(router, "POST", lineItemsPath, {
+      lineItemCode: "CUSTOM",
+      customLabel: "Travel insurance",
+      quantity: 1,
+      unitPriceInr: 900,
+    });
+    expect(added.statusCode).toBe(200);
+    expect(added.payload.lineItems[0]).toMatchObject({ code: "CUSTOM", label: "Travel insurance", amountInr: 900 });
+
+    const unnamed = await call(router, "POST", lineItemsPath, { lineItemCode: "CUSTOM", quantity: 1, unitPriceInr: 1 });
+    expect(unnamed.statusCode).toBe(400);
+  });
+
   it("returns 404 moving custody for an applicant that does not exist", async () => {
     const context = await buildTestContext();
     const router = buildRouter(context);

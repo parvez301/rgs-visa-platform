@@ -396,6 +396,84 @@ describe("CasePage", () => {
     expect(custodyWrite!.body).toEqual({ toCustody: "AT_EMBASSY" });
   });
 
+  it("CRM-118: sets one applicant's courier through PUT .../applicants/{ref}/courier", async () => {
+    const user = userEvent.setup();
+    const { requestLog } = renderCasePage({ caseRecord: buildCase() });
+
+    const courierControl = await screen.findByLabelText("Courier for applicant A2");
+    expect(courierControl).toHaveValue("");
+    await user.selectOptions(courierControl, "DTDC");
+
+    await waitFor(() => {
+      expect(requestLog.filter((entry) => entry.method === "PUT")).toHaveLength(1);
+    });
+    const [courierWrite] = requestLog.filter((entry) => entry.method === "PUT");
+    expect(courierWrite!.url).toContain("/cases/case_1/applicants/A2/courier");
+    expect(courierWrite!.body).toEqual({ courierMode: "DTDC", trackingNumber: null });
+  });
+
+  it("CRM-118: saves a tracking number on Enter and clears the courier with 'Not couriered'", async () => {
+    const user = userEvent.setup();
+    const couriered = buildCase();
+    couriered.applicants[0] = { ...couriered.applicants[0]!, courierMode: "BLUEDART" };
+    const { requestLog } = renderCasePage({ caseRecord: couriered });
+
+    const trackingInput = await screen.findByLabelText("Tracking number for applicant A1");
+    await user.type(trackingInput, " BD123 {Enter}");
+    await waitFor(() => {
+      expect(requestLog.filter((entry) => entry.method === "PUT")).toHaveLength(1);
+    });
+    expect(requestLog.filter((entry) => entry.method === "PUT")[0]!.body).toEqual({
+      courierMode: "BLUEDART",
+      trackingNumber: "BD123",
+    });
+
+    await user.selectOptions(screen.getByLabelText("Courier for applicant A1"), "");
+    await waitFor(() => {
+      expect(requestLog.filter((entry) => entry.method === "PUT")).toHaveLength(2);
+    });
+    expect(requestLog.filter((entry) => entry.method === "PUT")[1]!.body).toEqual({
+      courierMode: null,
+      trackingNumber: null,
+    });
+  });
+
+  it("CRM-118: shows the courier as text, with no control, to a read-only role", async () => {
+    const couriered = buildCase();
+    couriered.applicants[0] = { ...couriered.applicants[0]!, courierMode: "DTDC", trackingNumber: "D99" };
+    renderCasePage({
+      caseRecord: couriered,
+      authState: { ...TEST_AUTH_STATE, roles: ["Viewer"], primaryRole: "Viewer" },
+    });
+
+    expect(await screen.findByText("DTDC · D99")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Courier for applicant A1")).toBeNull();
+  });
+
+  it("CRM-120: adds a line item with a typed name as code CUSTOM", async () => {
+    const user = userEvent.setup();
+    const { requestLog } = renderCasePage({ caseRecord: buildCase() });
+
+    const addForm = await screen.findByTestId("add-line-item-form");
+    expect(within(addForm).queryByLabelText("Item name")).toBeNull();
+    await user.selectOptions(within(addForm).getByLabelText("Item"), crm.CUSTOM_LINE_ITEM_CODE);
+    await user.type(within(addForm).getByLabelText("Item name"), "  Travel insurance  ");
+    await user.clear(within(addForm).getByLabelText("Unit ₹"));
+    await user.type(within(addForm).getByLabelText("Unit ₹"), "750");
+    await user.click(within(addForm).getByRole("button", { name: "Add line" }));
+
+    await waitFor(() => {
+      expect(requestLog.filter((entry) => entry.method === "POST" && entry.url.endsWith("/line-items"))).toHaveLength(1);
+    });
+    const [lineItemWrite] = requestLog.filter((entry) => entry.method === "POST" && entry.url.endsWith("/line-items"));
+    expect(lineItemWrite!.body).toEqual({
+      lineItemCode: "CUSTOM",
+      customLabel: "Travel insurance",
+      quantity: 1,
+      unitPriceInr: 750,
+    });
+  });
+
   it("offers no way to clear the visa type, because the PUT body cannot unset one", async () => {
     // Fix round 1, F3. An `<option value="">` here sent `{ visaType: "" }`,
     // which `cases.ts:152` counts as a change and `CrmCaseSchema.parse` then

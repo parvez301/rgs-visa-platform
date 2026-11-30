@@ -226,4 +226,56 @@ describe("addLineItem", () => {
     expect(afterAdd.lineItems).toHaveLength(2);
     expect(afterAdd.totalInr).toBe(2500);
   });
+
+  it("CRM-120: stores a CUSTOM line under the desk's own name, billed as an add-on", async () => {
+    const context = await buildTestContext();
+    const seededCase = await seedOneCase(context);
+
+    const afterAdd = await addLineItem(
+      context,
+      TENANT_ID,
+      seededCase.caseId,
+      { lineItemCode: "CUSTOM", customLabel: "  Travel insurance  ", quantity: 2, unitPriceInr: 750 },
+      ACTOR,
+    );
+
+    expect(afterAdd.lineItems).toEqual([
+      { code: "CUSTOM", label: "Travel insurance", kind: "ADDON", amountInr: 750, quantity: 2 },
+    ]);
+    expect(afterAdd.totalInr).toBe(1500);
+    const events = await listCaseEvents(context, TENANT_ID, seededCase.caseId);
+    const lineItemEvent = events.find((event) => event.eventType === "LINE_ITEM_ADDED");
+    expect(lineItemEvent?.meta).toMatchObject({ lineItemCode: "CUSTOM", label: "Travel insurance" });
+  });
+
+  it("CRM-120: refuses a CUSTOM line with no name, as a 400", async () => {
+    const context = await buildTestContext();
+    const seededCase = await seedOneCase(context);
+
+    for (const customLabel of [undefined, "   "]) {
+      await expect(
+        addLineItem(
+          context,
+          TENANT_ID,
+          seededCase.caseId,
+          { lineItemCode: "CUSTOM", ...(customLabel !== undefined ? { customLabel } : {}), quantity: 1, unitPriceInr: 1 },
+          ACTOR,
+        ),
+      ).rejects.toMatchObject({ statusCode: 400 });
+    }
+  });
+
+  it("CRM-120: keeps the catalog label for a catalog code even when a customLabel is sent", async () => {
+    const context = await buildTestContext();
+    const seededCase = await seedOneCase(context);
+
+    const afterAdd = await addLineItem(
+      context,
+      TENANT_ID,
+      seededCase.caseId,
+      { lineItemCode: "APOSTILLE", customLabel: "Something else", quantity: 1, unitPriceInr: 100 },
+      ACTOR,
+    );
+    expect(afterAdd.lineItems[0]).toMatchObject({ code: "APOSTILLE", label: "Apostille", kind: "SERVICE" });
+  });
 });

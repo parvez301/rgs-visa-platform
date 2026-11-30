@@ -928,7 +928,9 @@ function ApplicantsTable({
                     }
                   />
                 </td>
-                <td className="px-4 py-2.5 text-ink">{describeCourier(applicant)}</td>
+                <td className="px-4 py-2.5">
+                  <ApplicantCourierControl caseId={caseRecord.caseId} applicant={applicant} />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -986,6 +988,129 @@ function ApplicantAxisControl({
   );
 }
 
+const NOT_COURIERED_OPTION_VALUE = "";
+
+/**
+ * CRM-118: courier and tracking number for one applicant. Courier saves on
+ * change; the tracking number saves on blur or Enter (Escape reverts). Read
+ * only for a desk member without CRM write access.
+ */
+function ApplicantCourierControl({
+  caseId,
+  applicant,
+}: {
+  caseId: string;
+  applicant: crm.CaseApplicant;
+}) {
+  const { idToken } = useAuth();
+  const { canWrite } = useAdminAccess();
+  const queryClient = useQueryClient();
+  const storedTrackingNumber = applicant.trackingNumber ?? "";
+  const [trackingNumberDraft, setTrackingNumberDraft] = useState(storedTrackingNumber);
+  const [lastSeenTrackingNumber, setLastSeenTrackingNumber] = useState(storedTrackingNumber);
+  // Enter commits and the browser then blurs the input: without this the
+  // blur would send the same tracking number a second time.
+  const lastCommittedTrackingNumberRef = useRef<string | null>(null);
+  if (storedTrackingNumber !== lastSeenTrackingNumber) {
+    setLastSeenTrackingNumber(storedTrackingNumber);
+    setTrackingNumberDraft(storedTrackingNumber);
+  }
+
+  const setCourierMutation = useMutation({
+    mutationFn: (input: crm.SetApplicantCourierBody) =>
+      crmClient.setCourier(idToken!, caseId, applicant.applicantRef, input),
+    onSuccess: (updatedCase) => {
+      // Keep the traveller names the single-case read carries; take every
+      // case field from the write's answer so the select shows the new value now.
+      queryClient.setQueryData<CaseView>(crmQueryKeys.case(caseId), (cachedCaseView) =>
+        cachedCaseView === undefined ? cachedCaseView : { ...cachedCaseView, ...updatedCase },
+      );
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: crmQueryKeys.case(caseId) });
+      void queryClient.invalidateQueries({ queryKey: crmQueryKeys.caseEvents(caseId) });
+      void queryClient.invalidateQueries({ queryKey: ["crm", "ledger"] });
+    },
+  });
+
+  if (!canWrite("crm")) {
+    return <span className="text-ink">{describeCourier(applicant)}</span>;
+  }
+
+  function commitTrackingNumber(): void {
+    if (applicant.courierMode === undefined) return;
+    const trimmedTrackingNumber = trackingNumberDraft.trim();
+    if (trimmedTrackingNumber === storedTrackingNumber) return;
+    if (lastCommittedTrackingNumberRef.current === trimmedTrackingNumber) return;
+    lastCommittedTrackingNumberRef.current = trimmedTrackingNumber;
+    setCourierMutation.mutate({
+      courierMode: applicant.courierMode,
+      trackingNumber: trimmedTrackingNumber === "" ? null : trimmedTrackingNumber,
+    });
+  }
+
+  const isSaving = setCourierMutation.isPending || idToken === null;
+  return (
+    <span className="flex flex-col gap-1">
+      <select
+        aria-label={`Courier for applicant ${applicant.applicantRef}`}
+        value={applicant.courierMode ?? NOT_COURIERED_OPTION_VALUE}
+        disabled={isSaving}
+        onChange={(changeEvent) => {
+          lastCommittedTrackingNumberRef.current = null;
+          const selectedValue = changeEvent.target.value;
+          const nextCourierMode =
+            selectedValue === NOT_COURIERED_OPTION_VALUE ? null : (selectedValue as crm.CourierMode);
+          setCourierMutation.mutate({
+            courierMode: nextCourierMode,
+            trackingNumber: nextCourierMode === null ? null : applicant.trackingNumber ?? null,
+          });
+        }}
+        className={CONTROL_CLASS}
+      >
+        <option value={NOT_COURIERED_OPTION_VALUE}>Not couriered</option>
+        {crm.COURIER_MODES.map((courierMode) => (
+          <option key={courierMode} value={courierMode}>
+            {COURIER_LABELS[courierMode]}
+          </option>
+        ))}
+      </select>
+      {applicant.courierMode !== undefined && (
+        <input
+          type="text"
+          aria-label={`Tracking number for applicant ${applicant.applicantRef}`}
+          placeholder="Tracking no."
+          maxLength={60}
+          value={trackingNumberDraft}
+          disabled={isSaving}
+          onChange={(changeEvent) => {
+            lastCommittedTrackingNumberRef.current = null;
+            setTrackingNumberDraft(changeEvent.target.value);
+          }}
+          onBlur={commitTrackingNumber}
+          onKeyDown={(keyboardEvent) => {
+            if (keyboardEvent.key === "Enter") {
+              keyboardEvent.preventDefault();
+              commitTrackingNumber();
+            } else if (keyboardEvent.key === "Escape") {
+              keyboardEvent.preventDefault();
+              setTrackingNumberDraft(storedTrackingNumber);
+            }
+          }}
+          className={CONTROL_CLASS}
+        />
+      )}
+      {setCourierMutation.isError && (
+        <p role="alert" className="text-sm text-rose-800">
+          {setCourierMutation.error instanceof Error
+            ? setCourierMutation.error.message
+            : "Could not save the courier"}
+        </p>
+      )}
+    </span>
+  );
+}
+
 function describeCourier(applicant: crm.CaseApplicant): string {
   if (applicant.courierMode === undefined) return "Not couriered";
   const courierLabel = COURIER_LABELS[applicant.courierMode];
@@ -1010,6 +1135,8 @@ function LineItemsTable({ caseRecord }: { caseRecord: crm.CrmCase }) {
   const [invoiceError, setInvoiceError] = useState<string | null>(null);
   const [isDownloadingInvoice, setIsDownloadingInvoice] = useState(false);
   const [lineItemCode, setLineItemCode] = useState(crm.LINE_ITEM_CATALOG[0]?.code ?? "");
+  const [customLineItemLabel, setCustomLineItemLabel] = useState("");
+  const isCustomLineItem = lineItemCode === crm.CUSTOM_LINE_ITEM_CODE;
   const [quantity, setQuantity] = useState("1");
   const [unitPriceInr, setUnitPriceInr] = useState("");
   const [selectedLineIndexes, setSelectedLineIndexes] = useState<number[]>(() =>
@@ -1027,6 +1154,7 @@ function LineItemsTable({ caseRecord }: { caseRecord: crm.CrmCase }) {
     onSuccess: () => {
       setQuantity("1");
       setUnitPriceInr("");
+      setCustomLineItemLabel("");
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: crmQueryKeys.case(caseRecord.caseId) });
@@ -1071,8 +1199,11 @@ function LineItemsTable({ caseRecord }: { caseRecord: crm.CrmCase }) {
     const parsedUnitPrice = Number.parseInt(unitPriceInr, 10);
     if (!Number.isFinite(parsedQuantity) || parsedQuantity < 1) return;
     if (!Number.isFinite(parsedUnitPrice) || parsedUnitPrice < 0) return;
+    const trimmedCustomLabel = customLineItemLabel.trim();
+    if (isCustomLineItem && trimmedCustomLabel === "") return;
     addLineItemMutation.mutate({
       lineItemCode,
+      ...(isCustomLineItem ? { customLabel: trimmedCustomLabel } : {}),
       quantity: parsedQuantity,
       unitPriceInr: parsedUnitPrice,
     });
@@ -1130,8 +1261,23 @@ function LineItemsTable({ caseRecord }: { caseRecord: crm.CrmCase }) {
                   {definition.label}
                 </option>
               ))}
+              <option value={crm.CUSTOM_LINE_ITEM_CODE}>Other (type a name)</option>
             </select>
           </label>
+          {isCustomLineItem && (
+            <label className="min-w-48 flex-1">
+              <span className={FIELD_LABEL_CLASS}>Item name</span>
+              <input
+                type="text"
+                required
+                maxLength={crm.CUSTOM_LINE_ITEM_LABEL_MAX_LENGTH}
+                className={`${INPUT_CLASS} w-full`}
+                value={customLineItemLabel}
+                onChange={(event) => setCustomLineItemLabel(event.target.value)}
+                placeholder="e.g. Travel insurance"
+              />
+            </label>
+          )}
           <label className="w-24">
             <span className={FIELD_LABEL_CLASS}>Qty</span>
             <input

@@ -240,7 +240,20 @@ export type UpsertStatusEmailTemplateBody = z.infer<typeof UpsertStatusEmailTemp
 
 export const AddLineItemBodySchema = z.object({
   lineItemCode: z.string().min(1),
+  /** CRM-120: the desk's own item name. Required when lineItemCode is CUSTOM. */
+  customLabel: z.string().trim().min(1).max(120).optional(),
   quantity: z.number().int().positive(),
   unitPriceInr: z.number().int().nonnegative(),
 });
 export type AddLineItemBody = z.infer<typeof AddLineItemBodySchema>;
+
+/**
+ * CRM-118: set or clear how one applicant's passport went back. `courierMode`
+ * null clears the courier (and its tracking number); a blank or absent
+ * `trackingNumber` stores none.
+ */
+export const SetApplicantCourierBodySchema = z.object({
+  courierMode: z.enum(COURIER_MODES).nullable(),
+  trackingNumber: z.string().trim().max(60).nullable().optional(),
+});
+export type SetApplicantCourierBody = z.infer<typeof SetApplicantCourierBodySchema>;

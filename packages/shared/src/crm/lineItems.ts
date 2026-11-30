@@ -22,6 +22,15 @@ export const LINE_ITEM_CATALOG: readonly LineItemDefinition[] = [
   { code: "CHINESE_TRANSLATION", label: "Chinese translation", kind: "ADDON" },
 ];
 
+/**
+ * CRM-120: the code a desk-named line carries. The desk types the item's name
+ * (stored as the line's `label`) when nothing in the catalog fits; the line is
+ * billed as an add-on.
+ */
+export const CUSTOM_LINE_ITEM_CODE = "CUSTOM";
+export const CUSTOM_LINE_ITEM_KIND: LineItemKind = "ADDON";
+export const CUSTOM_LINE_ITEM_LABEL_MAX_LENGTH = 120;
+
 const DEFINITION_BY_CODE = new Map(
   LINE_ITEM_CATALOG.map((lineItemDefinition) => [lineItemDefinition.code, lineItemDefinition]),
 );

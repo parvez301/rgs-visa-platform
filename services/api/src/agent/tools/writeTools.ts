@@ -234,6 +234,7 @@ const updateCaseTool: AgentTool<UpdateCaseToolInput> = {
 type AddLineItemToolInput = {
   caseId: string;
   lineItemCode: string;
+  customLabel?: string;
   quantity: number;
   unitPriceInr: number;
 };
@@ -243,14 +244,15 @@ const addLineItemTool: AgentTool<AddLineItemToolInput> = {
   kind: "write",
   description:
     "Propose adding a billable line to a case. Staged for human approval -- this never writes on " +
-    "its own. lineItemCode must be one of the catalog codes; an unknown code is rejected when the " +
-    "proposal is applied, not here.",
+    "its own. lineItemCode must be one of the catalog codes, or CUSTOM with customLabel naming the " +
+    "item; an unknown code is rejected when the proposal is applied, not here.",
   inputSchema: z.object({
     caseId: z.string().min(1),
     // Not z.enum(catalog codes): the catalog is addLineItem's to police (it
     // already produces the 400 for an unknown code), and duplicating that
     // check here is a second copy of the list that can drift from the first.
     lineItemCode: z.string().min(1),
+    customLabel: z.string().trim().min(1).max(120).optional(),
     quantity: z.number().int().positive(),
     unitPriceInr: z.number().int().nonnegative(),
   }),
@@ -270,7 +272,7 @@ const addLineItemTool: AgentTool<AddLineItemToolInput> = {
         {
           field: "lineItems",
           from: `${currentCase.lineItems.length} line(s), totalInr ${currentCase.totalInr}`,
-          to: `+${input.quantity} x ${input.lineItemCode} @ ${input.unitPriceInr}/unit`,
+          to: `+${input.quantity} x ${input.customLabel ?? input.lineItemCode} @ ${input.unitPriceInr}/unit`,
         },
       ],
       actorEmail,
@@ -284,6 +286,7 @@ const addLineItemTool: AgentTool<AddLineItemToolInput> = {
       input.caseId,
       {
         lineItemCode: input.lineItemCode,
+        ...(input.customLabel !== undefined ? { customLabel: input.customLabel } : {}),
         quantity: input.quantity,
         unitPriceInr: input.unitPriceInr,
       },

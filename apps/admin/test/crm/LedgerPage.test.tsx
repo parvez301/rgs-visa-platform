@@ -64,6 +64,8 @@ vi.mock("../../src/crm/api/hooks", async (importOriginal) => {
     // says nothing about review markers gets "still loading" and therefore no
     // markers, exactly as it did before this hook existed.
     useReviewSummary: () => currentReviewSummaryQuery,
+    // CRM-121: per-status case counts for the Status dropdown.
+    useCaseStatusCounts: () => ({ data: { counts: { NEW: 12, CLOSED: 3 }, total: 15 } }),
   };
 });
 
@@ -343,6 +345,16 @@ describe("LedgerPage — the partial-ledger banner", () => {
   });
 });
 
+/**
+ * LedgerPage calls useLedgerRows twice per render: the desk's own filtered
+ * ledger first, then the fixed live-status load behind the ops strip. The
+ * desk's call is therefore the second-to-last one, not the last.
+ */
+function lastDeskLedgerCall(): unknown[] | undefined {
+  const ledgerCalls = mockedUseLedgerRows.mock.calls;
+  return ledgerCalls[ledgerCalls.length - 2];
+}
+
 describe("LedgerPage — combined status, partner and extra filters", () => {
   it("keeps the status chips when a partner is chosen, and the other way round", async () => {
     const user = userEvent.setup();
@@ -353,21 +365,64 @@ describe("LedgerPage — combined status, partner and extra filters", () => {
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Partner" }), "partner_1");
     await user.click(screen.getByRole("button", { name: /Status ·/ }));
-    expect(screen.getByRole("button", { name: "Application Received" })).toHaveAttribute("aria-pressed", "true");
+    // CRM-121: Everything = all statuses, shown as no ticks.
+    expect(screen.getByRole("checkbox", { name: /Application Received/ })).not.toBeChecked();
     // CRM-115: default Everything statuses survive choosing the partner.
-    expect(mockedUseLedgerRows).toHaveBeenLastCalledWith(
+    expect(lastDeskLedgerCall()).toEqual([
       expect.arrayContaining(["NEW"]),
       "partner_1",
-      expect.any(Object),
-    );
+      expect.any(Object)]);
 
-    await user.click(screen.getByRole("button", { name: "Application Received" }));
+    await user.click(screen.getByRole("checkbox", { name: /Application Received/ }));
     expect(screen.getByRole("combobox", { name: "Partner" })).toHaveValue("partner_1");
-    expect(mockedUseLedgerRows).toHaveBeenLastCalledWith(
-      expect.not.arrayContaining(["NEW"]),
-      "partner_1",
+    // From "all", the first tick narrows to just that status.
+    expect(lastDeskLedgerCall()).toEqual([["NEW"], "partner_1", expect.any(Object)]);
+  });
+
+  it("CRM-121: lists every status in its own dropdown with the number of cases in each", async () => {
+    const user = userEvent.setup();
+    stubLedgerLoad();
+    stubPartners();
+
+    renderLedgerPage();
+
+    expect(screen.queryByRole("group", { name: "Filter by case status" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /Status · All statuses/ }));
+    const statusList = screen.getByRole("group", { name: "Filter by case status" });
+    expect(within(statusList).getAllByRole("checkbox")).toHaveLength(crm.CASE_STATUSES.length);
+    expect(within(statusList).getByTestId("status-count-NEW").textContent).toBe("12");
+    // A status with no cases says 0, not blank.
+    expect(within(statusList).getByTestId("status-count-SUBMITTED").textContent).toBe("0");
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("group", { name: "Filter by case status" })).toBeNull();
+  });
+
+  it("CRM-121: the first tick shows only that status, more ticks add, and 'Show all' resets", async () => {
+    const user = userEvent.setup();
+    stubLedgerLoad();
+    stubPartners();
+
+    renderLedgerPage();
+
+    await user.click(screen.getByRole("button", { name: /Status ·/ }));
+    expect(screen.getByRole("button", { name: "Show all" })).toBeDisabled();
+
+    await user.click(screen.getByRole("checkbox", { name: /Online Submission Done/ }));
+    expect(lastDeskLedgerCall()).toEqual([["ONLINE_SUBMISSION_DONE"], undefined, expect.any(Object)]);
+    expect(screen.getByRole("checkbox", { name: /Online Submission Done/ })).toBeChecked();
+    expect(screen.getByRole("button", { name: /Status · Online Submission Done/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox", { name: /Under Embassy Processing/ }));
+    expect(lastDeskLedgerCall()).toEqual([
+      ["ONLINE_SUBMISSION_DONE", "UNDER_PROCESS"],
+      undefined,
       expect.any(Object),
-    );
+    ]);
+
+    await user.click(screen.getByRole("button", { name: "Show all" }));
+    expect(lastDeskLedgerCall()).toEqual([[...crm.CASE_STATUSES], undefined, expect.any(Object)]);
+    expect(screen.getByRole("button", { name: /Status · All statuses/ })).toBeInTheDocument();
   });
 
   it("hands the client filters to the hook, with the search settled after a pause", async () => {
@@ -379,11 +434,10 @@ describe("LedgerPage — combined status, partner and extra filters", () => {
 
     await user.type(screen.getByLabelText("Search"), "asha");
     await waitFor(() =>
-      expect(mockedUseLedgerRows).toHaveBeenLastCalledWith(
+      expect(lastDeskLedgerCall()).toEqual([
         expect.anything(),
         undefined,
-        expect.objectContaining({ search: "asha" }),
-      ),
+        expect.objectContaining({ search: "asha" })]),
     );
     // Every call on the way carried a settled search, never a half-typed one
     // from a render in the middle of the burst that nothing refetched for.

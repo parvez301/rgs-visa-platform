@@ -31,6 +31,9 @@ export const crmQueryKeys = {
   case: (caseId: string) => ["crm", "case", caseId] as const,
   caseEvents: (caseId: string) => ["crm", "case", caseId, "events"] as const,
   partners: () => ["crm", "partners"] as const,
+  // NOT under ["crm", "ledger"]: mutations.ts rewrites every query under that
+  // prefix as a LedgerLoad, and a counts object there would be corrupted.
+  caseStatusCounts: () => ["crm", "case-status-counts"] as const,
   reviewSummary: () => ["crm", "review", "summary"] as const,
   reviewGroups: () => ["crm", "review", "groups"] as const,
   reviewItem: (reviewItemId: string) => ["crm", "review", reviewItemId] as const,
@@ -115,6 +118,15 @@ export function useCaseEvents(caseId: string) {
   return useQuery({
     queryKey: crmQueryKeys.caseEvents(caseId),
     queryFn: () => crmClient.listCaseEvents(idToken!, caseId),
+    enabled: idToken !== null,
+  });
+}
+
+export function useCaseStatusCounts() {
+  const { idToken } = useAuth();
+  return useQuery({
+    queryKey: crmQueryKeys.caseStatusCounts(),
+    queryFn: () => crmClient.getCaseStatusCounts(idToken!),
     enabled: idToken !== null,
   });
 }

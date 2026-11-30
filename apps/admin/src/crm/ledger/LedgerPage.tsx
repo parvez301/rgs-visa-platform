@@ -6,7 +6,7 @@ import { useAuth } from "../../lib/auth";
 import { CrmLayout } from "../CrmLayout";
 import { AgentPanel } from "../agent/AgentPanel";
 import { crmClient, type OpenReviewSummaryEntry } from "../api/crmClient";
-import { useLedgerRows, usePartners, useReviewSummary } from "../api/hooks";
+import { useCaseStatusCounts, useLedgerRows, usePartners, useReviewSummary } from "../api/hooks";
 import {
   CARD_CLASS,
   INPUT_CLASS,
@@ -15,7 +15,7 @@ import {
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
 } from "../components/controls";
-import { CASE_STATUS_LABELS, REVIEW_REASON_LABELS } from "../labels";
+import { REVIEW_REASON_LABELS } from "../labels";
 import { NewCaseDrawer } from "../newCase/NewCaseDrawer";
 import {
   applyFilters,
@@ -39,6 +39,7 @@ import {
   findBuiltInLedgerView,
   liveWorkViewId,
 } from "./views";
+import { StatusFilterMenu } from "./StatusFilterMenu";
 import { ViewChips } from "./ViewChips";
 
 /** CRM-115: Cases dashboard opens on Everything, not Live work. */
@@ -91,7 +92,6 @@ export function LedgerPage() {
   );
   const [ledgerSort, setLedgerSort] = useState<LedgerSort>(DEFAULT_LEDGER_VIEW.sort);
   const [activeViewId, setActiveViewId] = useState<string | undefined>(everythingViewId());
-  const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
   const [isNewCaseDrawerOpen, setIsNewCaseDrawerOpen] = useState(false);
   const [selectedIssueFilter, setSelectedIssueFilter] = useState<IssueFilter>(ALL_CASES);
   const [selectedCaseIds, setSelectedCaseIds] = useState<string[]>([]);
@@ -116,6 +116,7 @@ export function LedgerPage() {
     () => ({ ...clientLedgerFilters, search: debouncedSearch }),
     [clientLedgerFilters, debouncedSearch],
   );
+  const caseStatusCountsQuery = useCaseStatusCounts();
   const ledgerRowsQuery = useLedgerRows(selectedCaseStatuses, selectedPartnerId, serverClientFilters);
   // Queues strip counts must not follow the table's date filter — otherwise
   // "Appointments today" loads only today rows and Upcoming flickers to 0.
@@ -148,7 +149,17 @@ export function LedgerPage() {
     );
   }
 
-  function selectPartner(partnerId: string | undefined) {
+  function showAllCaseStatuses() {
+    setActiveViewId(undefined);
+    setSelectedCaseStatuses([...crm.CASE_STATUSES]);
+  }
+
+  function selectOnlyCaseStatus(caseStatus: crm.CaseStatus) {
+    setActiveViewId(undefined);
+    setSelectedCaseStatuses([caseStatus]);
+  }
+
+    function selectPartner(partnerId: string | undefined) {
     setActiveViewId(undefined);
     setSelectedPartnerId(partnerId);
   }
@@ -244,15 +255,6 @@ export function LedgerPage() {
       setExportProgressText(null);
     }
   }
-
-  const statusSummaryLabel =
-    selectedCaseStatuses.length === 0
-      ? "All statuses"
-      : selectedCaseStatuses.length === crm.CASE_STATUSES.length
-        ? "All statuses"
-        : selectedCaseStatuses.length <= 2
-          ? selectedCaseStatuses.map((status) => CASE_STATUS_LABELS[status]).join(", ")
-          : `${selectedCaseStatuses.length} statuses`;
 
   const hasFirstPage = ledgerLoad !== undefined;
   const showSkeleton = !hasFirstPage && (ledgerRowsQuery.isLoading || ledgerRowsQuery.isFetching);
@@ -382,26 +384,13 @@ export function LedgerPage() {
 
         <div className={`${CARD_CLASS} flex flex-col gap-3 px-4 py-3`}>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              aria-expanded={isStatusMenuOpen}
-              onClick={() => setIsStatusMenuOpen((isOpen) => !isOpen)}
-              className={isStatusMenuOpen ? PILL_ON_CLASS : PILL_OFF_CLASS}
-            >
-              Status · {statusSummaryLabel}
-            </button>
-            {isStatusMenuOpen &&
-              crm.CASE_STATUSES.map((caseStatus) => (
-                <button
-                  key={caseStatus}
-                  type="button"
-                  onClick={() => toggleCaseStatus(caseStatus)}
-                  aria-pressed={selectedCaseStatuses.includes(caseStatus)}
-                  className={selectedCaseStatuses.includes(caseStatus) ? PILL_ON_CLASS : PILL_OFF_CLASS}
-                >
-                  {CASE_STATUS_LABELS[caseStatus]}
-                </button>
-              ))}
+            <StatusFilterMenu
+              selectedCaseStatuses={selectedCaseStatuses}
+              caseCountsByStatus={caseStatusCountsQuery.data?.counts}
+              onToggleCaseStatus={toggleCaseStatus}
+              onSelectOnlyCaseStatus={selectOnlyCaseStatus}
+              onShowAllStatuses={showAllCaseStatuses}
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">

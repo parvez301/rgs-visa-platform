@@ -11,6 +11,7 @@ import {
   createCase,
   getCase,
   listCasesByPartner,
+  countCasesByField,
   listCasesByStatus,
   updateCaseDetails,
   type UpdateCaseDetailsInput,
@@ -23,6 +24,7 @@ import { addApplicant, removeApplicant, updateApplicantDetails } from "../domain
 import { buildCaseExportRows } from "../domain/crm/caseExport";
 import { generateCaseInvoice } from "../domain/crm/caseInvoice";
 import { addLineItem } from "../domain/crm/lineItems";
+import { setApplicantCourier } from "../domain/crm/applicantCourier";
 import { runAppointmentReminders } from "../domain/crm/appointmentReminders";
 import { listCaseEvents } from "../domain/crm/crmEvents";
 import { DEFAULT_TENANT_ID } from "../domain/crm/keys";
@@ -344,6 +346,13 @@ export function registerCrmRoutes(router: Router, context: AppContext): Router {
       const body = parseBody(UpdatePartnerContactBody, requestContext.body);
       return updatePartnerContact(context, tenantId, requestContext.pathParams["partnerId"]!, body);
     })
+    // CRM-121: how many cases sit in each status, tenant-wide, for the Cases
+    // dashboard's status dropdown. One grouped query; no case is read.
+    .add("GET", "/api/v1/admin/crm/case-status-counts", async (requestContext) => {
+      requireScreen(requestContext, "crm");
+      const statusCounts = await countCasesByField(context, tenantId, "caseStatus");
+      return { counts: statusCounts.counts, total: statusCounts.total };
+    })
     .add("GET", "/api/v1/admin/crm/destination-countries", async (requestContext) => {
       requireScreen(requestContext, "crm");
       return { countries: await listDestinationCountries(context) };
@@ -597,6 +606,22 @@ export function registerCrmRoutes(router: Router, context: AppContext): Router {
           requestContext.pathParams["caseId"]!,
           requestContext.pathParams["applicantRef"]!,
           body.toCustody,
+          requestContext.callerEmail,
+        );
+      },
+    )
+    .add(
+      "PUT",
+      "/api/v1/admin/crm/cases/{caseId}/applicants/{applicantRef}/courier",
+      async (requestContext) => {
+        requireWrite(requestContext, "crm");
+        const body = parseBody(crm.SetApplicantCourierBodySchema, requestContext.body);
+        return setApplicantCourier(
+          context,
+          tenantId,
+          requestContext.pathParams["caseId"]!,
+          requestContext.pathParams["applicantRef"]!,
+          body,
           requestContext.callerEmail,
         );
       },

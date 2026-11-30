@@ -4,6 +4,7 @@ import {
   CASE_FIELD_LABELS,
   CASE_STATUS_LABELS,
   CASE_TYPE_LABELS,
+  COURIER_LABELS,
   CUSTODY_LABELS,
   DOCUMENT_CHECK_STATE_LABELS,
   MEMORY_AUTHOR_LABELS,
@@ -42,6 +43,7 @@ export interface CrmEventCopy {
  * | CASE_UPDATED              | changedFields (comma-joined)                          | crm/cases.ts:209          |
  * | CASE_STATUS_CHANGED       | fromStatus, toStatus                                  | crm/cases.ts:234, :397    |
  * | CUSTODY_CHANGED           | applicantRef, fromCustody, toCustody                  | crm/cases.ts:273          |
+ * | COURIER_CHANGED           | applicantRef, from/toCourierMode, from/toTrackingNumber ("" = none) | crm/applicantCourier.ts |
  * | APPLICANT_OUTCOME_CHANGED | applicantRef, fromOutcome, toOutcome                  | crm/cases.ts:321          |
  * | APPLICANT_UPDATED         | applicantRef, changedFields (comma-joined)            | crm/cases.ts              |
  * | APPLICANT_ADDED           | applicantRef                                          | crm/cases.ts              |
@@ -51,7 +53,7 @@ export interface CrmEventCopy {
  * | PARTNER_NOTIFIED          | channel, toAddress, toStatus, fromStatus OR reason=CREATE | statusNotify.ts    |
  * | CLIENT_NOTIFIED           | channel, toAddress, toStatus, fromStatus OR reason=CREATE | statusNotify.ts    |
  * | APPOINTMENT_REMINDER_SENT | channel, toAddress, appointmentDate                 | appointmentReminders.ts  |
- * | LINE_ITEM_ADDED           | lineItemCode, quantity, amountInr (UNIT), lineTotalInr | crm/lineItems.ts:79       |
+ * | LINE_ITEM_ADDED           | lineItemCode, label, quantity, amountInr (UNIT), lineTotalInr | crm/lineItems.ts |
  * | MEMORY_REMEMBERED         | scope, memoryKey, createdBy                           | crm/memory.ts:179         |
  * | PROPOSAL_APPROVED         | proposalId, toolName, edited, changed, autoApplied     | agent/approval.ts:546     |
  * | PROPOSAL_DISCARDED        | proposalId, toolName, reason                          | agent/approval.ts:605     |
@@ -86,6 +88,15 @@ function describeTransition(
 
 function describeApplicant(meta: EventMeta): string {
   return `Applicant ${readMetaString(meta, "applicantRef") ?? "not recorded"}`;
+}
+
+/** One side of a COURIER_CHANGED event: "Not couriered", "DTDC" or "DTDC · D123". */
+function describeCourierSide(meta: EventMeta, side: "from" | "to"): string {
+  const courierMode = readMetaString(meta, `${side}CourierMode`) ?? "";
+  if (courierMode === "") return "Not couriered";
+  const courierLabel = describeEnumValue(courierMode, COURIER_LABELS);
+  const trackingNumber = readMetaString(meta, `${side}TrackingNumber`) ?? "";
+  return trackingNumber === "" ? courierLabel : `${courierLabel} · ${trackingNumber}`;
 }
 
 /** "a", "a and b", "a, b and c" -- never a trailing-comma list a human has to parse. */
@@ -124,7 +135,10 @@ function describeChangedFields(meta: EventMeta): string {
  * first as the second is wrong for any quantity above one.
  */
 function describeLineItemAdded(meta: EventMeta): string {
-  const lineItemCode = readMetaString(meta, "lineItemCode") ?? "An unnamed line item";
+  // `label` is the line's name (older events carry only the code, and a
+  // CUSTOM line's code says nothing about what was sold).
+  const lineItemCode =
+    readMetaString(meta, "label") ?? readMetaString(meta, "lineItemCode") ?? "An unnamed line item";
   const quantity = readMetaNumber(meta, "quantity");
   const unitPriceInr = readMetaNumber(meta, "amountInr");
   const lineTotalInr = readMetaNumber(meta, "lineTotalInr");
@@ -231,6 +245,13 @@ export function describeCrmEvent(event: CrmEventView): CrmEventCopy {
       return {
         title: `Custody changed by ${actorEmail}`,
         detail: `${describeApplicant(meta)} · ${describeTransition(meta, "fromCustody", "toCustody", CUSTODY_LABELS)}`,
+        isAutoApplied: false,
+      };
+
+    case "COURIER_CHANGED":
+      return {
+        title: `Courier changed by ${actorEmail}`,
+        detail: `${describeApplicant(meta)} · ${describeCourierSide(meta, "from")} → ${describeCourierSide(meta, "to")}`,
         isAutoApplied: false,
       };
 

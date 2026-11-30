@@ -8,6 +8,8 @@ import { recordCrmEvent } from "./crmEvents";
 
 export interface AddLineItemInput {
   lineItemCode: string;
+  /** CRM-120: required when `lineItemCode` is `CUSTOM`; ignored otherwise. */
+  customLabel?: string;
   quantity: number;
   unitPriceInr: number;
 }
@@ -35,12 +37,7 @@ export async function addLineItem(
   input: AddLineItemInput,
   actorEmail: string,
 ): Promise<crm.CrmCase> {
-  const lineItemDefinition = crm.getLineItemDefinition(input.lineItemCode);
-  if (lineItemDefinition === undefined) {
-    throw badRequest(
-      `${input.lineItemCode} is not a line item this business sells; the catalog holds ${crm.LINE_ITEM_CATALOG.map((catalogEntry) => catalogEntry.code).join(", ")}`,
-    );
-  }
+  const lineItemDefinition = resolveLineItemDefinition(input);
 
   const currentCase = await readCaseOrThrow(context, tenantId, caseId);
 
@@ -79,6 +76,8 @@ export async function addLineItem(
   const lineTotalInr = newLineItem.amountInr * newLineItem.quantity;
   await recordCrmEvent(context, tenantId, caseId, "LINE_ITEM_ADDED", actorEmail, {
     lineItemCode: input.lineItemCode,
+    // The stored line's name: for a CUSTOM line the code alone says nothing.
+    label: newLineItem.label,
     quantity: input.quantity,
     // The UNIT price -- matches the stored line's own amountInr field. See
     // lineTotalInr below for what this line actually moved the case total by.
@@ -97,6 +96,32 @@ export async function addLineItem(
     actorEmail,
   });
   return updatedCase;
+}
+
+/**
+ * A catalog code takes its label and kind from the catalog. `CUSTOM` (CRM-120)
+ * takes the desk's own name and bills as an add-on. Anything else is a 400.
+ */
+function resolveLineItemDefinition(input: AddLineItemInput): crm.LineItemDefinition {
+  if (input.lineItemCode === crm.CUSTOM_LINE_ITEM_CODE) {
+    const customLabel = input.customLabel?.trim() ?? "";
+    if (customLabel === "") {
+      throw badRequest("Type a name for the custom line item");
+    }
+    if (customLabel.length > crm.CUSTOM_LINE_ITEM_LABEL_MAX_LENGTH) {
+      throw badRequest(
+        `A custom line item name can be at most ${crm.CUSTOM_LINE_ITEM_LABEL_MAX_LENGTH} characters`,
+      );
+    }
+    return { code: crm.CUSTOM_LINE_ITEM_CODE, label: customLabel, kind: crm.CUSTOM_LINE_ITEM_KIND };
+  }
+  const lineItemDefinition = crm.getLineItemDefinition(input.lineItemCode);
+  if (lineItemDefinition === undefined) {
+    throw badRequest(
+      `${input.lineItemCode} is not a line item this business sells; the catalog holds ${crm.LINE_ITEM_CATALOG.map((catalogEntry) => catalogEntry.code).join(", ")}, or ${crm.CUSTOM_LINE_ITEM_CODE} with a customLabel`,
+    );
+  }
+  return lineItemDefinition;
 }
 
 async function notifyStaffOfLineItem(
