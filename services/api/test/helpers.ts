@@ -1,3 +1,4 @@
+import { COUNTRY_PRODUCTS, ISO_COUNTRIES } from "@rgs/shared";
 import type { Traveller } from "@rgs/shared";
 import { PGlite } from "@electric-sql/pglite";
 import type { AppContext } from "../src/lib/context";
@@ -193,3 +194,15 @@ export async function createSubmittableUaeDraft(
   }
   return draft.applicationId;
 }
+
+/**
+ * Rows a fresh database holds in crm_country_products: the COUNTRY_PRODUCTS
+ * seed (migration 005) plus one row for every other ISO country (008).
+ */
+export const SEEDED_COUNTRY_CONFIG_ROW_COUNT = (() => {
+  const seededCountryCodes = new Set(COUNTRY_PRODUCTS.map((countryProduct) => countryProduct.countryCode));
+  return (
+    COUNTRY_PRODUCTS.length +
+    ISO_COUNTRIES.filter((isoCountry) => !seededCountryCodes.has(isoCountry.countryCode)).length
+  );
+})();

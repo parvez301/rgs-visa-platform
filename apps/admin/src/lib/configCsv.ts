@@ -1,8 +1,8 @@
 import {
-  CountryProductSchema,
+  CountryConfigEntrySchema,
   DOC_TYPES,
   requiredDocumentsFromLegacyDocTypes,
-  type CountryProduct,
+  type CountryConfigEntry,
   type DocType,
   type RequiredDocument,
 } from "@rgs/shared";
@@ -23,7 +23,11 @@ export const CONFIG_CSV_HEADERS = [
   "requiredDocuments",
   "active",
   "officialUrl",
+  "hidden",
 ] as const;
+
+/** Columns an import may leave out (older exports have no `hidden`). */
+const OPTIONAL_CSV_HEADERS: ReadonlySet<string> = new Set(["officialUrl", "hidden"]);
 
 /** Older exports used this column name; still accepted on import. */
 const LEGACY_DOCS_HEADER = "docsRequired";
@@ -33,7 +37,7 @@ export type ConfigCsvHeader = (typeof CONFIG_CSV_HEADERS)[number];
 export interface ParsedConfigCsvRow {
   rowNumber: number;
   raw: Record<string, string>;
-  product: CountryProduct | null;
+  product: CountryConfigEntry | null;
   validationError: string | null;
 }
 
@@ -140,7 +144,7 @@ export function parseRequiredDocuments(
   return { requiredDocuments, error: null };
 }
 
-function productToCsvRow(countryProduct: CountryProduct): string {
+function productToCsvRow(countryProduct: CountryConfigEntry): string {
   const cells: string[] = CONFIG_CSV_HEADERS.map((header) => {
     if (header === "requiredDocuments") {
       return escapeCsvCell(serializeRequiredDocuments(countryProduct.requiredDocuments));
@@ -148,16 +152,20 @@ function productToCsvRow(countryProduct: CountryProduct): string {
     if (header === "active") {
       return countryProduct.active ? "true" : "false";
     }
+    if (header === "hidden") {
+      return countryProduct.hidden ? "true" : "false";
+    }
     if (header === "officialUrl") {
       return escapeCsvCell(countryProduct.officialUrl ?? "");
     }
+    // A website field left blank exports as an empty cell.
     const fieldValue = countryProduct[header];
-    return escapeCsvCell(String(fieldValue));
+    return escapeCsvCell(fieldValue === undefined ? "" : String(fieldValue));
   });
   return cells.join(",");
 }
 
-export function serializeConfigCsv(products: CountryProduct[]): string {
+export function serializeConfigCsv(products: CountryConfigEntry[]): string {
   const headerLine = CONFIG_CSV_HEADERS.join(",");
   const bodyLines = products.map(productToCsvRow);
   return [headerLine, ...bodyLines].join("\n") + "\n";
@@ -223,7 +231,7 @@ function parseIntegerCell(rawValue: string): number | null {
 function buildProductFromCells(
   headerByIndex: string[],
   cells: string[],
-): { product: CountryProduct | null; error: string | null } {
+): { product: CountryConfigEntry | null; error: string | null } {
   const raw: Record<string, string> = {};
   headerByIndex.forEach((header, index) => {
     raw[header] = (cells[index] ?? "").trim();
@@ -234,7 +242,7 @@ function buildProductFromCells(
   }
 
   for (const requiredHeader of CONFIG_CSV_HEADERS) {
-    if (!(requiredHeader in raw) && requiredHeader !== "officialUrl") {
+    if (!(requiredHeader in raw) && !OPTIONAL_CSV_HEADERS.has(requiredHeader)) {
       return { product: null, error: `Missing column: ${requiredHeader}` };
     }
   }
@@ -251,14 +259,10 @@ function buildProductFromCells(
     "serviceFeeInr",
     "processingDays",
   ] as const;
-  const numbers: Record<(typeof numericFields)[number], number> = {
-    validityDays: 0,
-    stayDays: 0,
-    governmentFeeInr: 0,
-    serviceFeeInr: 0,
-    processingDays: 0,
-  };
+  // A blank cell means "not set"; the schema decides whether that is allowed.
+  const numbers: Partial<Record<(typeof numericFields)[number], number>> = {};
   for (const fieldName of numericFields) {
+    if ((raw[fieldName] ?? "") === "") continue;
     const parsed = parseIntegerCell(raw[fieldName] ?? "");
     if (parsed === null) {
       return { product: null, error: `${fieldName} must be an integer` };
@@ -273,26 +277,30 @@ function buildProductFromCells(
     return { product: null, error: requiredDocumentsError };
   }
 
+  const hiddenParsed = (raw.hidden ?? "") === "" ? false : parseBooleanCell(raw.hidden ?? "");
+  if (hiddenParsed === null) {
+    return { product: null, error: "hidden must be true or false" };
+  }
+
   const officialUrlRaw = (raw.officialUrl ?? "").trim();
+  const textOrAbsent = (rawValue: string | undefined) =>
+    rawValue === undefined || rawValue === "" ? undefined : rawValue;
   const candidate = {
     countryCode: raw.countryCode ?? "",
     productCode: raw.productCode ?? "",
     countryName: raw.countryName ?? "",
-    visaType: raw.visaType ?? "",
-    region: raw.region ?? "",
-    tier: raw.tier ?? "",
-    validityDays: numbers.validityDays,
-    stayDays: numbers.stayDays,
-    entry: raw.entry ?? "",
-    governmentFeeInr: numbers.governmentFeeInr,
-    serviceFeeInr: numbers.serviceFeeInr,
-    processingDays: numbers.processingDays,
+    visaType: textOrAbsent(raw.visaType),
+    region: textOrAbsent(raw.region),
+    tier: textOrAbsent(raw.tier),
+    entry: textOrAbsent(raw.entry),
+    ...numbers,
     requiredDocuments,
     active: activeParsed,
+    hidden: hiddenParsed,
     ...(officialUrlRaw.length > 0 ? { officialUrl: officialUrlRaw } : {}),
   };
 
-  const parseResult = CountryProductSchema.safeParse(candidate);
+  const parseResult = CountryConfigEntrySchema.safeParse(candidate);
   if (!parseResult.success) {
     const firstIssue = parseResult.error.issues[0];
     const pathLabel = firstIssue?.path.join(".") || "row";
@@ -312,7 +320,7 @@ export function parseConfigCsv(csvText: string): ParsedConfigCsvRow[] {
   const headerCells = splitCsvLine(lines[0]!).map((cell) => cell.trim());
   const missingHeaders = CONFIG_CSV_HEADERS.filter(
     (header) =>
-      header !== "officialUrl" &&
+      !OPTIONAL_CSV_HEADERS.has(header) &&
       !headerCells.includes(header) &&
       !(header === "requiredDocuments" && headerCells.includes(LEGACY_DOCS_HEADER)),
   );
@@ -346,8 +354,8 @@ export function parseConfigCsv(csvText: string): ParsedConfigCsvRow[] {
 }
 
 export function productsEqual(
-  leftProduct: CountryProduct,
-  rightProduct: CountryProduct,
+  leftProduct: CountryConfigEntry,
+  rightProduct: CountryConfigEntry,
 ): boolean {
   return (
     leftProduct.countryCode === rightProduct.countryCode &&
@@ -363,6 +371,7 @@ export function productsEqual(
     leftProduct.serviceFeeInr === rightProduct.serviceFeeInr &&
     leftProduct.processingDays === rightProduct.processingDays &&
     leftProduct.active === rightProduct.active &&
+    leftProduct.hidden === rightProduct.hidden &&
     (leftProduct.officialUrl ?? "") === (rightProduct.officialUrl ?? "") &&
     leftProduct.requiredDocuments.length === rightProduct.requiredDocuments.length &&
     leftProduct.requiredDocuments.every(
@@ -378,14 +387,14 @@ export type ImportDiffKind = "unchanged" | "changed" | "new" | "invalid";
 export interface ImportPreviewRow {
   rowNumber: number;
   kind: ImportDiffKind;
-  product: CountryProduct | null;
+  product: CountryConfigEntry | null;
   validationError: string | null;
-  existingProduct: CountryProduct | null;
+  existingProduct: CountryConfigEntry | null;
 }
 
 export function buildImportPreview(
   parsedRows: ParsedConfigCsvRow[],
-  existingProducts: CountryProduct[],
+  existingProducts: CountryConfigEntry[],
 ): ImportPreviewRow[] {
   const byProductCode = new Map(
     existingProducts.map((countryProduct) => [

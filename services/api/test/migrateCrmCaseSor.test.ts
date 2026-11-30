@@ -183,6 +183,7 @@ describe("applyMigrations 002_crm_case_sor", () => {
       "005_crm_country_products.sql",
       "006_portal_sor.sql",
       "007_portal_leads_notices.sql",
+      "008_country_master.sql",
     ]);
     await sql.end();
   });

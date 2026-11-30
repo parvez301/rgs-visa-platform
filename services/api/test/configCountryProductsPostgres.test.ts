@@ -14,6 +14,7 @@ import {
 import type { AppContext } from "../src/lib/context";
 import type { SqlClient } from "../src/lib/sql";
 import { buildTestContext, closeTestContexts, type TestContext } from "./helpers";
+import { SEEDED_COUNTRY_CONFIG_ROW_COUNT } from "./helpers";
 
 const uaeSeed = getCountryProduct("AE");
 
@@ -30,10 +31,10 @@ describe("country catalog", () => {
 
   it("lists the migrated seed catalog", async () => {
     const listing = await listCountryConfig(context);
-    expect(listing.countryProducts).toHaveLength(COUNTRY_PRODUCTS.length);
+    expect(listing.countryProducts).toHaveLength(SEEDED_COUNTRY_CONFIG_ROW_COUNT);
     expect(listing.unreadableCountryProductIds).toEqual([]);
     const seededUae = listing.countryProducts.find((p) => p.productCode === uaeSeed.productCode);
-    expect(seededUae).toEqual(uaeSeed);
+    expect(seededUae).toEqual({ ...uaeSeed, hidden: false });
   });
 
   it("does not fall back to the in-memory seed when the table is empty", async () => {
@@ -51,7 +52,7 @@ describe("country catalog", () => {
       governmentFeeInr: 7200,
     });
     const listing = await listCountryConfig(context);
-    expect(listing.countryProducts).toHaveLength(COUNTRY_PRODUCTS.length);
+    expect(listing.countryProducts).toHaveLength(SEEDED_COUNTRY_CONFIG_ROW_COUNT);
     expect(
       listing.countryProducts.find((p) => p.productCode === uaeSeed.productCode)?.governmentFeeInr,
     ).toBe(7200);
@@ -68,9 +69,7 @@ describe("country catalog", () => {
     expect(created.productCode).toBe("ZZ_DESK");
     const resolved = await resolveCountryProduct(context, "ZZ", "ZZ_DESK");
     expect(resolved.countryName).toBe("Desk Land");
-    expect(await listCountryConfig(context).then((l) => l.countryProducts)).toHaveLength(
-      COUNTRY_PRODUCTS.length + 1,
-    );
+    expect(await listCountryConfig(context).then((l) => l.countryProducts)).toHaveLength(SEEDED_COUNTRY_CONFIG_ROW_COUNT + 1);
   });
 
   it("resolveCountryProduct finds an upserted row and rejects unknown ones", async () => {
@@ -101,12 +100,12 @@ describe("country catalog", () => {
     ]);
     const listing = await listCountryProductsPostgres(sql);
     expect(listing.unreadableCountryProductIds).toEqual([`AE#${uaeSeed.productCode}`]);
-    expect(listing.countryProducts).toHaveLength(COUNTRY_PRODUCTS.length - 1);
+    expect(listing.countryProducts).toHaveLength(SEEDED_COUNTRY_CONFIG_ROW_COUNT - 1);
   });
 
   it("upsertCountryProductPostgres is idempotent on (country, product)", async () => {
-    await upsertCountryProductPostgres(sql, { ...uaeSeed, serviceFeeInr: 1 });
-    await upsertCountryProductPostgres(sql, { ...uaeSeed, serviceFeeInr: 2 });
+    await upsertCountryProductPostgres(sql, { ...uaeSeed, hidden: false, serviceFeeInr: 1 });
+    await upsertCountryProductPostgres(sql, { ...uaeSeed, hidden: false, serviceFeeInr: 2 });
     const rows = await sql.query<{ n: number }>(
       `select count(*)::int as n from crm_country_products where product_code = $1`,
       [uaeSeed.productCode],
@@ -135,8 +134,8 @@ describe("country catalog", () => {
     expect(await seedCountryConfig(context)).toBe(1);
     expect(await seedCountryConfig(context)).toBe(0);
     const listing = await listCountryConfig(context);
-    expect(listing.countryProducts).toHaveLength(COUNTRY_PRODUCTS.length);
-    expect(listing.countryProducts.find((p) => p.productCode === other.productCode)).toEqual(other);
+    expect(listing.countryProducts).toHaveLength(SEEDED_COUNTRY_CONFIG_ROW_COUNT);
+    expect(listing.countryProducts.find((p) => p.productCode === other.productCode)).toEqual({ ...other, hidden: false });
     expect(
       listing.countryProducts.find((p) => p.productCode === uaeSeed.productCode)?.governmentFeeInr,
     ).toBe(7200);

@@ -1,8 +1,9 @@
-import { COUNTRY_PRODUCTS, crm } from "@rgs/shared";
+import { crm } from "@rgs/shared";
 import type { AppContext } from "../../lib/context";
 import { CorruptRecordError } from "../../lib/errors";
 import { resolveCaseTravellers } from "./caseTravellers";
 import { recordCrmEvent } from "./crmEvents";
+import { destinationCountryName } from "./destinationCountries";
 import { getPartnerOrThrow } from "./partners";
 import { getStatusEmailTemplate } from "./statusEmailTemplates";
 
@@ -47,13 +48,6 @@ function formatDateForEmail(isoDate: string): string {
   return `${day} ${MONTH_ABBREVIATIONS[monthIndex] ?? month} ${year}`;
 }
 
-function countryNameOf(destinationCountry: string): string {
-  return (
-    COUNTRY_PRODUCTS.find((product) => product.countryCode === destinationCountry)?.countryName ??
-    destinationCountry
-  );
-}
-
 function isGroupCase(crmCase: crm.CrmCase): boolean {
   return crmCase.groupName !== undefined || crmCase.applicants.length > 1;
 }
@@ -65,8 +59,7 @@ function clientNameOf(crmCase: crm.CrmCase, travellers: crm.CaseTravellerMap): s
   return crm.displayApplicantName(travellers, firstApplicant);
 }
 
-function countryVisaTypeOf(crmCase: crm.CrmCase): string {
-  const countryName = countryNameOf(crmCase.destinationCountry);
+function countryVisaTypeOf(crmCase: crm.CrmCase, countryName: string): string {
   return crmCase.visaType === undefined ? countryName : `${countryName} ${VISA_TYPE_EMAIL_LABELS[crmCase.visaType]}`;
 }
 
@@ -90,10 +83,12 @@ function applicantsBlockOf(crmCase: crm.CrmCase, travellers: crm.CaseTravellerMa
 export function buildStatusEmailVars(
   crmCase: crm.CrmCase,
   travellers: crm.CaseTravellerMap,
+  /** From the country master (Config); the caller looks it up. Defaults to the code. */
+  destinationName: string = crmCase.destinationCountry,
 ): crm.StatusEmailVars {
   return {
     clientName: clientNameOf(crmCase, travellers),
-    countryVisaType: countryVisaTypeOf(crmCase),
+    countryVisaType: countryVisaTypeOf(crmCase, destinationName),
     applicationId: crmCase.caseRef,
     appointmentDate: crmCase.appointmentDate === undefined ? "" : formatDateForEmail(crmCase.appointmentDate),
     appointmentTime: "",
@@ -148,7 +143,8 @@ async function sendStatusTemplateMail(
 
   const partner = await getPartnerOrThrow(context, tenantId, crmCase.partnerId);
   const travellers = await resolveCaseTravellers(context, tenantId, crmCase.applicants);
-  const vars = buildStatusEmailVars(crmCase, travellers);
+  const destinationName = await destinationCountryName(context, crmCase.destinationCountry);
+  const vars = buildStatusEmailVars(crmCase, travellers, destinationName);
   const subject = crm.renderStatusEmail(template.subject, vars);
   const bodyText = crm.renderStatusEmail(template.body, vars);
 

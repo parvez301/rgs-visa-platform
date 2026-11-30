@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { COUNTRY_PRODUCTS, type CountryProduct } from "@rgs/shared";
+import { COUNTRY_PRODUCTS, type CountryConfigEntry } from "@rgs/shared";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfigPage } from "../src/pages/ConfigPage";
@@ -34,8 +34,9 @@ const ownerAuth: AuthState = {
   signOut: () => {},
 };
 
-const ae: CountryProduct = {
+const ae: CountryConfigEntry = {
   ...COUNTRY_PRODUCTS.find((countryProduct) => countryProduct.countryCode === "AE")!,
+  hidden: false,
   requiredDocuments: [
     { label: "Passport bio page", portalDocType: "PASSPORT_BIO" },
     { label: "Passport-size photo", portalDocType: "PHOTO" },
@@ -155,5 +156,68 @@ describe("ConfigPage requiredDocuments editor", () => {
 
     expect(adminApi.putCountry).not.toHaveBeenCalled();
     expect(screen.getByText(/without a documents checklist/i)).toBeInTheDocument();
+  });
+});
+
+describe("ConfigPage country master (CRM-only countries)", () => {
+  const zimbabwe: CountryConfigEntry = {
+    countryCode: "ZW",
+    productCode: "ZW_COUNTRY",
+    countryName: "Zimbabwe",
+    requiredDocuments: [],
+    active: false,
+    hidden: false,
+  };
+
+  async function openZimbabweDrawer(user: ReturnType<typeof userEvent.setup>) {
+    const countryCell = await screen.findByText("Zimbabwe");
+    await user.click(within(countryCell.closest("tr")!).getByRole("button", { name: "Edit" }));
+  }
+
+  it("shows a CRM-only country with blank website fields and no requirements", async () => {
+    vi.mocked(adminApi.listCountries).mockResolvedValue([ae, zimbabwe]);
+    renderPage();
+    const row = (await screen.findByText("Zimbabwe")).closest("tr")!;
+    expect(within(row).getByText("None yet")).toBeInTheDocument();
+    expect(screen.getByText(/2 countries · 1 on website/)).toBeInTheDocument();
+  });
+
+  it("saves requirements and the hidden flag without fees or days", async () => {
+    vi.mocked(adminApi.listCountries).mockResolvedValue([zimbabwe]);
+    const user = userEvent.setup();
+    renderPage();
+    await openZimbabweDrawer(user);
+
+    await user.type(screen.getByLabelText("Document label"), "Passport");
+    await user.click(screen.getByRole("button", { name: "Add document" }));
+    await user.click(screen.getByRole("checkbox", { name: /Hidden in CRM/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(adminApi.putCountry).toHaveBeenCalledTimes(1));
+    const saved = vi.mocked(adminApi.putCountry).mock.calls[0]![1];
+    expect(saved).toEqual({ ...zimbabwe, hidden: true, requiredDocuments: [{ label: "Passport" }] });
+  });
+
+  it("names the missing website fields instead of saving an incomplete website country", async () => {
+    vi.mocked(adminApi.listCountries).mockResolvedValue([zimbabwe]);
+    const user = userEvent.setup();
+    renderPage();
+    await openZimbabweDrawer(user);
+
+    await user.click(screen.getByRole("checkbox", { name: /On website/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText(/To show this country on the website, fill in: Visa type/)).toBeInTheDocument();
+    expect(adminApi.putCountry).not.toHaveBeenCalled();
+  });
+
+  it("filters to countries without requirements", async () => {
+    vi.mocked(adminApi.listCountries).mockResolvedValue([ae, zimbabwe]);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Zimbabwe");
+    await user.click(screen.getByRole("button", { name: "No requirements" }));
+    expect(screen.getByText("Zimbabwe")).toBeInTheDocument();
+    expect(screen.queryByText("United Arab Emirates")).not.toBeInTheDocument();
   });
 });

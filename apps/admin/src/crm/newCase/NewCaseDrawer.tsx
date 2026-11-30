@@ -310,7 +310,9 @@ export function NewCaseDrawer({ onClose }: NewCaseDrawerProps) {
                 className={FIELD_CLASS}
               >
                 <option value="">Choose a country</option>
-                {(countriesQuery.data ?? []).map((country) => (
+                {(countriesQuery.data ?? [])
+                  .filter((country) => country.hidden !== true)
+                  .map((country) => (
                   <option key={country.countryCode} value={country.countryCode}>
                     {country.countryName}
                   </option>

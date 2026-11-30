@@ -1,4 +1,4 @@
-import { COUNTRY_PRODUCTS, type CountryProduct } from "@rgs/shared";
+import { COUNTRY_PRODUCTS, type CountryConfigEntry } from "@rgs/shared";
 import { describe, expect, it } from "vitest";
 import {
   buildImportPreview,
@@ -6,9 +6,10 @@ import {
   serializeConfigCsv,
 } from "../src/lib/configCsv";
 
-const ae: CountryProduct = COUNTRY_PRODUCTS.find(
-  (countryProduct) => countryProduct.countryCode === "AE",
-)!;
+const ae: CountryConfigEntry = {
+  ...COUNTRY_PRODUCTS.find((countryProduct) => countryProduct.countryCode === "AE")!,
+  hidden: false,
+};
 
 function csvWithDocsCell(headerName: string, docsCell: string): string {
   const csv = serializeConfigCsv([ae]);
@@ -115,5 +116,37 @@ describe("configCsv requiredDocuments", () => {
       [ae],
     );
     expect(relabelPreview[0]?.kind).toBe("changed");
+  });
+});
+
+describe("configCsv: CRM-only countries (country master)", () => {
+  const crmOnlyZimbabwe: CountryConfigEntry = {
+    countryCode: "ZW",
+    productCode: "ZW_COUNTRY",
+    countryName: "Zimbabwe",
+    requiredDocuments: [{ label: "Passport" }],
+    active: false,
+    hidden: true,
+  };
+
+  it("round-trips a row with blank website fields and the hidden flag", () => {
+    const parsed = parseConfigCsv(serializeConfigCsv([crmOnlyZimbabwe]));
+    expect(parsed[0]?.validationError).toBeNull();
+    expect(parsed[0]?.product).toEqual(crmOnlyZimbabwe);
+  });
+
+  it("refuses a row marked active while website fields are blank", () => {
+    const parsed = parseConfigCsv(serializeConfigCsv([{ ...crmOnlyZimbabwe, hidden: false, active: true }]));
+    expect(parsed[0]?.product).toBeNull();
+    expect(parsed[0]?.validationError).toMatch(/fill in/);
+  });
+
+  it("reads an older export with no hidden column as visible", () => {
+    const csv = serializeConfigCsv([ae]);
+    const [headerLine, bodyLine] = csv.split("\n");
+    const withoutHiddenColumn = [headerLine!.replace(/,hidden$/, ""), bodyLine!.replace(/,false$/, "")].join("\n");
+    const parsed = parseConfigCsv(withoutHiddenColumn);
+    expect(parsed[0]?.validationError).toBeNull();
+    expect(parsed[0]?.product?.hidden).toBe(false);
   });
 });

@@ -114,7 +114,152 @@ export const CountryProductSchema = z
     { message: "Each portal document type can be used only once", path: ["requiredDocuments"] },
   ) satisfies z.ZodType<CountryProduct>;
 
-export function documentLabelsFromProduct(countryProduct: CountryProduct): string[] {
+/**
+ * One Config row, the single source of countries for the CRM and the website.
+ * Every ISO country has at least one row. Website fields (visa product, fees,
+ * days) are optional and are required only when the row is `active` (shown on
+ * the website). `hidden` takes the country out of the CRM case pickers.
+ */
+export interface CountryConfigEntry {
+  countryCode: string;
+  productCode: string;
+  countryName: string;
+  visaType?: VisaType;
+  region?: Region;
+  tier?: CountryTier;
+  validityDays?: number;
+  stayDays?: number;
+  entry?: "SINGLE" | "MULTIPLE";
+  governmentFeeInr?: number;
+  serviceFeeInr?: number;
+  processingDays?: number;
+  requiredDocuments: readonly RequiredDocument[];
+  active: boolean;
+  hidden: boolean;
+  officialUrl?: string;
+}
+
+/** The fields a row needs before it can go on the website. */
+export const WEBSITE_FIELDS = [
+  "visaType",
+  "region",
+  "tier",
+  "validityDays",
+  "stayDays",
+  "entry",
+  "governmentFeeInr",
+  "serviceFeeInr",
+  "processingDays",
+] as const satisfies ReadonlyArray<keyof CountryConfigEntry>;
+
+export function missingWebsiteFields(entry: Partial<CountryConfigEntry>): string[] {
+  return WEBSITE_FIELDS.filter((fieldName) => entry[fieldName] === undefined || entry[fieldName] === null);
+}
+
+function withoutConfigOnlyFields(entry: Record<string, unknown>): Record<string, unknown> {
+  const { hidden: _hidden, ...productFields } = entry;
+  return productFields;
+}
+
+/** Strips null website fields to absent, so a DB null and a missing field read the same. */
+function nullFieldsToAbsent(rawEntry: unknown): unknown {
+  if (typeof rawEntry !== "object" || rawEntry === null || Array.isArray(rawEntry)) return rawEntry;
+  return Object.fromEntries(Object.entries(rawEntry).filter(([, fieldValue]) => fieldValue !== null));
+}
+
+export const CountryConfigEntrySchema = z.preprocess(
+  nullFieldsToAbsent,
+  z
+    .object({
+      countryCode: z.string().regex(/^[A-Z]{2}$/),
+      productCode: z.string().min(1),
+      countryName: z.string().trim().min(1),
+      visaType: z.enum(VISA_TYPES).optional(),
+      region: z.enum(REGIONS).optional(),
+      tier: z.enum(COUNTRY_TIERS).optional(),
+      validityDays: z.number().int().positive().optional(),
+      stayDays: z.number().int().positive().optional(),
+      entry: z.enum(["SINGLE", "MULTIPLE"]).optional(),
+      governmentFeeInr: z.number().int().nonnegative().optional(),
+      serviceFeeInr: z.number().int().nonnegative().optional(),
+      processingDays: z.number().int().positive().optional(),
+      requiredDocuments: z.array(RequiredDocumentSchema).default([]),
+      active: z.boolean(),
+      hidden: z.boolean().default(false),
+      officialUrl: z.string().url().optional(),
+    })
+    .superRefine((entry, refinementContext) => {
+      if (entry.active && entry.hidden) {
+        refinementContext.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "A country on the website cannot be hidden",
+          path: ["hidden"],
+        });
+      }
+      const missingFields = missingWebsiteFields(entry);
+      if (entry.active && missingFields.length > 0) {
+        refinementContext.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `To show it on the website, fill in: ${missingFields.join(", ")}`,
+          path: [missingFields[0]!],
+        });
+        return;
+      }
+      // A complete row (on the website or not) keeps every product rule.
+      if (missingFields.length === 0) {
+        const productResult = CountryProductSchema.safeParse(withoutConfigOnlyFields(entry));
+        if (!productResult.success) {
+          for (const productIssue of productResult.error.issues) refinementContext.addIssue(productIssue);
+        }
+        return;
+      }
+      // An incomplete row still needs a clean checklist.
+      const normalizedLabels = entry.requiredDocuments.map((requiredDocument) =>
+        requiredDocument.label.trim().toLowerCase(),
+      );
+      if (new Set(normalizedLabels).size !== normalizedLabels.length) {
+        refinementContext.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Document labels must be unique",
+          path: ["requiredDocuments"],
+        });
+      }
+      const portalDocTypes = portalDocTypesFromProduct(entry);
+      if (new Set(portalDocTypes).size !== portalDocTypes.length) {
+        refinementContext.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Each portal document type can be used only once",
+          path: ["requiredDocuments"],
+        });
+      }
+    }),
+);
+
+/**
+ * The website/portal/pricing view of a Config row: a full CountryProduct, or
+ * null when the row lacks website fields (a CRM-only country).
+ */
+export function countryProductFromEntry(entry: CountryConfigEntry): CountryProduct | null {
+  const productResult = CountryProductSchema.safeParse(
+    withoutConfigOnlyFields(entry as unknown as Record<string, unknown>),
+  );
+  return productResult.success ? productResult.data : null;
+}
+
+/** A seed product as a Config row (shown in the CRM, not hidden). */
+export function entryFromCountryProduct(countryProduct: CountryProduct): CountryConfigEntry {
+  return { ...countryProduct, hidden: false };
+}
+
+/** The fields the checklist merge reads; both CountryProduct and CountryConfigEntry fit. */
+export interface CountryChecklistSource {
+  countryCode: string;
+  active: boolean;
+  tier?: CountryTier;
+  requiredDocuments: readonly RequiredDocument[];
+}
+
+export function documentLabelsFromProduct(countryProduct: Pick<CountryChecklistSource, "requiredDocuments">): string[] {
   return countryProduct.requiredDocuments.map((requiredDocument) => requiredDocument.label);
 }
 
@@ -128,7 +273,7 @@ export function documentLabelsFromProduct(countryProduct: CountryProduct): strin
  * (trimmed, lower-cased) text. Empty when the country has no product.
  */
 export function labelsForCountryCode(
-  countryProducts: readonly CountryProduct[],
+  countryProducts: readonly CountryChecklistSource[],
   countryCode: string,
 ): string[] {
   const forCountry = countryProducts.filter(
@@ -138,7 +283,7 @@ export function labelsForCountryCode(
 
   const activeProducts = forCountry.filter((countryProduct) => countryProduct.active);
   const chosenProducts = activeProducts.length > 0 ? activeProducts : forCountry;
-  const tierRank = (tier: string): number => (tier === "FULFILLED" ? 0 : 1);
+  const tierRank = (tier: string | undefined): number => (tier === "FULFILLED" ? 0 : 1);
   // Array#sort is stable, so equal-tier products keep catalog order.
   const orderedProducts = [...chosenProducts].sort(
     (left, right) => tierRank(left.tier) - tierRank(right.tier),
@@ -157,7 +302,9 @@ export function labelsForCountryCode(
   return labels;
 }
 
-export function portalDocTypesFromProduct(countryProduct: CountryProduct): DocType[] {
+export function portalDocTypesFromProduct(
+  countryProduct: Pick<CountryChecklistSource, "requiredDocuments">,
+): DocType[] {
   const portalDocTypes: DocType[] = [];
   for (const requiredDocument of countryProduct.requiredDocuments) {
     if (requiredDocument.portalDocType !== undefined) {

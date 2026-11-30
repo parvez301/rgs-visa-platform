@@ -1,4 +1,4 @@
-import { ISO_COUNTRIES, labelsForCountryCode } from "@rgs/shared";
+import { labelsForCountryCode } from "@rgs/shared";
 import type { AppContext } from "../../lib/context";
 import { listCountryConfig } from "../config";
 
@@ -9,43 +9,72 @@ export interface DestinationCountry {
    * Exactly what create-case will stamp on the case, so the New case drawer can
    * preview it. Carried here rather than fetched from the Config catalog route
    * because Ops and Finance have `config: "none"` and would get a 403 there.
-   * Empty when Config has no product for this country.
+   * Empty when the country has no requirements in Config yet.
    */
   requiredDocuments: string[];
+  /**
+   * Set in Config to keep the country out of the New case picker. The Edit
+   * drawer still shows it when a case already uses it.
+   */
+  hidden: boolean;
 }
 
 /**
- * Unique destinations for CRM New/Edit case pickers: every ISO-3166 alpha-2
- * country, with Config names/document labels overlaid when a product exists.
+ * Unique destinations for the CRM New/Edit case pickers, read from the country
+ * master (Config) only: one entry per country code, every ISO country since
+ * migration 008.
  *
- * Reads the same catalog as portal Config, but the HTTP route gates on CRM
- * screen access so Ops can load full country names — and the document preview —
- * without config permission. Inactive Config rows still contribute their name
- * and stamp so desk agents can open a case for a country that is not yet
- * sold on marketing.
+ * The HTTP route gates on CRM screen access so Ops can load full country
+ * names, and the document preview, without config permission. Countries that
+ * are not on the website still appear: the desk opens cases for them too.
  */
 export async function listDestinationCountries(
   context: AppContext,
 ): Promise<DestinationCountry[]> {
-  const { countryProducts } = await listCountryConfig(context);
-  const configNameByCode = new Map<string, string>();
+  const { countryProducts: configEntries } = await listCountryConfig(context);
+  const destinationByCode = new Map<string, { countryName: string; hidden: boolean }>();
 
-  for (const countryProduct of countryProducts) {
-    const existingName = configNameByCode.get(countryProduct.countryCode);
-    // Prefer the longer name when products disagree (e.g. "UAE" vs full name).
-    if (existingName === undefined || countryProduct.countryName.length > existingName.length) {
-      configNameByCode.set(countryProduct.countryCode, countryProduct.countryName);
+  for (const configEntry of configEntries) {
+    const existing = destinationByCode.get(configEntry.countryCode);
+    if (existing === undefined) {
+      destinationByCode.set(configEntry.countryCode, {
+        countryName: configEntry.countryName,
+        hidden: configEntry.hidden,
+      });
+      continue;
     }
+    // Prefer the longer name when rows disagree (e.g. "UAE" vs full name).
+    if (configEntry.countryName.length > existing.countryName.length) {
+      existing.countryName = configEntry.countryName;
+    }
+    // A country is hidden only when every one of its rows is hidden.
+    existing.hidden = existing.hidden && configEntry.hidden;
   }
 
-  return ISO_COUNTRIES.map((isoCountry) => {
-    const configName = configNameByCode.get(isoCountry.countryCode);
-    return {
-      countryCode: isoCountry.countryCode,
-      countryName: configName ?? isoCountry.countryName,
-      requiredDocuments: labelsForCountryCode(countryProducts, isoCountry.countryCode),
-    };
-  }).sort((left, right) =>
-    left.countryName.localeCompare(right.countryName, "en", { sensitivity: "base" }),
-  );
+  return [...destinationByCode.entries()]
+    .map(([countryCode, destination]) => ({
+      countryCode,
+      countryName: destination.countryName,
+      requiredDocuments: labelsForCountryCode(configEntries, countryCode),
+      hidden: destination.hidden,
+    }))
+    .sort((left, right) =>
+      left.countryName.localeCompare(right.countryName, "en", { sensitivity: "base" }),
+    );
+}
+
+/**
+ * A destination's display name from the country master, for mail and other
+ * copy. Falls back to the code when Config has no row for it.
+ */
+export async function destinationCountryName(context: AppContext, countryCode: string): Promise<string> {
+  const { countryProducts: configEntries } = await listCountryConfig(context);
+  let countryName: string | undefined;
+  for (const configEntry of configEntries) {
+    if (configEntry.countryCode !== countryCode) continue;
+    if (countryName === undefined || configEntry.countryName.length > countryName.length) {
+      countryName = configEntry.countryName;
+    }
+  }
+  return countryName ?? countryCode;
 }

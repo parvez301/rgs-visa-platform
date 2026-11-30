@@ -2,6 +2,7 @@ import { crm } from "@rgs/shared";
 import type { AppContext } from "../../lib/context";
 import { badRequest, notFound } from "../../lib/errors";
 import { readCaseOrThrow, writeCase } from "./caseStore";
+import { requireSql } from "./postgresClient";
 import { recordCrmEvent } from "./crmEvents";
 import { labelsForDestinationCountry } from "./destinationRequiredDocuments";
 
@@ -45,6 +46,41 @@ export async function ensureCaseDocumentChecklist(
     documentCount: updatedCase.documentChecklist.length,
   });
   return updatedCase;
+}
+
+/**
+ * After ops add requirements to a country in Config: stamp them on every open
+ * (non-terminal) case for that country whose checklist is still empty. Cases
+ * that already carry a checklist are never touched. Returns how many cases
+ * were stamped.
+ */
+export async function stampEmptyChecklistsForCountry(
+  context: AppContext,
+  countryCode: string,
+  actorEmail: string,
+): Promise<number> {
+  const labels = await labelsForDestinationCountry(context, countryCode);
+  if (labels.length === 0) return 0;
+
+  const caseRows = await requireSql(context).query<{ tenant_id: string; case_id: string }>(
+    `select tenant_id, case_id
+       from crm_cases
+      where destination_country = $1
+        and not (case_status = any($2::text[]))
+        and jsonb_array_length(document_checklist) = 0`,
+    [countryCode, [...crm.TERMINAL_CASE_STATUSES]],
+  );
+  let stampedCaseCount = 0;
+  for (const caseRow of caseRows.rows) {
+    const stampedCase = await ensureCaseDocumentChecklist(
+      context,
+      caseRow.tenant_id,
+      caseRow.case_id,
+      actorEmail,
+    );
+    if (stampedCase.documentChecklist.length > 0) stampedCaseCount += 1;
+  }
+  return stampedCaseCount;
 }
 
 /**

@@ -3,7 +3,7 @@ import type {
   Application,
   ApplicationDocument,
   ApplicationStatus,
-  CountryProduct,
+  CountryConfigEntry,
   DocType,
   Notice,
   NoticeInput,
@@ -227,7 +227,7 @@ export const adminApi = {
     }),
 
   listCountries: (idToken: string) =>
-    fetchListing<CountryProduct>(
+    fetchListing<CountryConfigEntry>(
       "/api/v1/admin/config/countries",
       idToken,
       "countryProducts",
@@ -235,8 +235,9 @@ export const adminApi = {
       "country product",
     ),
 
-  putCountry: (idToken: string, countryProduct: CountryProduct) =>
-    apiFetch<CountryProduct>("/api/v1/admin/config/countries", {
+  /** `stampedCaseCount`: open cases that just got this country's checklist. */
+  putCountry: (idToken: string, countryProduct: CountryConfigEntry) =>
+    apiFetch<CountryConfigEntry & { stampedCaseCount?: number }>("/api/v1/admin/config/countries", {
       method: "PUT",
       body: countryProduct,
       idToken,

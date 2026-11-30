@@ -1,3 +1,4 @@
+import { SEEDED_COUNTRY_CONFIG_ROW_COUNT } from "./helpers";
 import { PGlite } from "@electric-sql/pglite";
 import { COUNTRY_PRODUCTS } from "@rgs/shared";
 import { describe, expect, it } from "vitest";
@@ -34,7 +35,7 @@ describe("applyMigrations 005_crm_country_products", () => {
 
   it("seeds one row per COUNTRY_PRODUCTS entry", async () => {
     const sql = await migratedClient();
-    expect(await countRows(sql)).toBe(COUNTRY_PRODUCTS.length);
+    expect(await countRows(sql)).toBe(SEEDED_COUNTRY_CONFIG_ROW_COUNT);
     const ae = await sql.query<{ government_fee_inr: number; required_documents: unknown; active: boolean }>(
       `select government_fee_inr, required_documents, active
        from crm_country_products where product_code = 'AE_TOURIST_30D_SINGLE'`,
@@ -48,7 +49,7 @@ describe("applyMigrations 005_crm_country_products", () => {
   it("does not re-seed when migrations are applied again", async () => {
     const sql = await migratedClient();
     await applyMigrations(sql);
-    expect(await countRows(sql)).toBe(COUNTRY_PRODUCTS.length);
+    expect(await countRows(sql)).toBe(SEEDED_COUNTRY_CONFIG_ROW_COUNT);
   });
 
   it("keeps desk edits and never re-seeds a non-empty table", async () => {
@@ -66,11 +67,28 @@ describe("applyMigrations 005_crm_country_products", () => {
       `select product_code from crm_country_products where product_code in ('ZZ_DESK', 'AE_TOURIST_30D_SINGLE')`,
     );
     expect(rows.rows.map((r) => r.product_code)).toEqual(["ZZ_DESK"]);
-    expect(await countRows(sql)).toBe(COUNTRY_PRODUCTS.length);
+    expect(await countRows(sql)).toBe(SEEDED_COUNTRY_CONFIG_ROW_COUNT);
   });
 
   it("emits no semicolon inside seed literals", () => {
     const statements = MIGRATION_SQL.split(";").map((s) => s.trim()).filter(Boolean);
     expect(statements).toHaveLength(3);
+  });
+});
+
+describe("applyMigrations 008_country_master", () => {
+  it("keeps every 008 seed literal free of raw semicolons", async () => {
+    const { MIGRATION_SQL: COUNTRY_MASTER_SQL } = await import("../src/db/migrations/008_country_master");
+    const statements = COUNTRY_MASTER_SQL.split(";").map((statement) => statement.trim()).filter(Boolean);
+    expect(statements).toHaveLength(3);
+  });
+
+  it("does not add rows when applied again", async () => {
+    const sql = await migratedClient();
+    await sql.query(`delete from schema_migrations where filename = '008_country_master.sql'`);
+    await sql.query(`alter table crm_country_products drop constraint crm_country_products_active_needs_website_fields`);
+    await sql.query(`alter table crm_country_products drop constraint crm_country_products_active_not_hidden`);
+    await applyMigrations(sql);
+    expect(await countRows(sql)).toBe(SEEDED_COUNTRY_CONFIG_ROW_COUNT);
   });
 });

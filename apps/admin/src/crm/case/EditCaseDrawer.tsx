@@ -319,7 +319,13 @@ export function EditCaseDrawer({ caseRecord, onClose }: EditCaseDrawerProps) {
                 {!countryKnown && caseDraft.destinationCountry !== "" && (
                   <option value={caseDraft.destinationCountry}>{caseDraft.destinationCountry}</option>
                 )}
-                {(countriesQuery.data ?? []).map((country) => (
+                {(countriesQuery.data ?? [])
+                  // A hidden country stays listed when this case already uses it.
+                  .filter(
+                    (country) =>
+                      country.hidden !== true || country.countryCode === caseDraft.destinationCountry,
+                  )
+                  .map((country) => (
                   <option key={country.countryCode} value={country.countryCode}>
                     {country.countryName}
                   </option>

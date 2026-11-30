@@ -57,6 +57,7 @@ function renderDrawer(
                 ? []
                 : ["Passport bio page", "Passport-size photo"],
           },
+          { countryCode: "AQ", countryName: "Antarctica", requiredDocuments: [], hidden: true },
         ],
       });
     }
@@ -129,6 +130,12 @@ describe("NewCaseDrawer", () => {
     expect(screen.getByText("Passport-size photo")).toBeInTheDocument();
     expect(requestLog.some((request) => request.url.includes("country-checklists"))).toBe(false);
     expect(requestLog.some((request) => request.url.includes("/config/countries"))).toBe(false);
+  });
+
+  it("leaves countries hidden in Config out of the destination list", async () => {
+    renderDrawer();
+    await screen.findByRole("option", { name: "United Arab Emirates" });
+    expect(screen.queryByRole("option", { name: "Antarctica" })).not.toBeInTheDocument();
   });
 
   it("says nothing will be stamped — not to open Config — when the country has no documents", async () => {

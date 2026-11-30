@@ -10,6 +10,7 @@ import {
   upsertCountryProduct,
 } from "../src/domain/config";
 import { buildTestContext, closeTestContexts } from "./helpers";
+import { SEEDED_COUNTRY_CONFIG_ROW_COUNT } from "./helpers";
 
 afterEach(closeTestContexts);
 
@@ -19,7 +20,7 @@ describe("listCountryConfig", () => {
   it("lists the migrated seed catalog on a fresh database", async () => {
     const context = await buildTestContext();
     const catalog = (await listCountryConfig(context)).countryProducts;
-    expect(catalog).toHaveLength(COUNTRY_PRODUCTS.length);
+    expect(catalog).toHaveLength(SEEDED_COUNTRY_CONFIG_ROW_COUNT);
     expect(catalog.map((product) => product.countryCode)).toContain("AE");
   });
 
@@ -45,7 +46,7 @@ describe("upsertCountryProduct", () => {
       serviceFeeInr: 1800,
     });
     const catalog = (await listCountryConfig(context)).countryProducts;
-    expect(catalog).toHaveLength(COUNTRY_PRODUCTS.length);
+    expect(catalog).toHaveLength(SEEDED_COUNTRY_CONFIG_ROW_COUNT);
   });
 
   it("rejects invalid config (negative fee, unknown doc type)", async () => {

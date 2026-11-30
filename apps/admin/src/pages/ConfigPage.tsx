@@ -4,10 +4,11 @@ import {
   COUNTRY_TIERS,
   DOC_TYPES,
   DOC_TYPE_LABELS,
+  missingWebsiteFields,
   portalDocTypesFromProduct,
   REGIONS,
   VISA_TYPES,
-  type CountryProduct,
+  type CountryConfigEntry,
   type CountryTier,
   type DocType,
   type RequiredDocument,
@@ -25,14 +26,35 @@ import {
   type ImportPreviewRow,
 } from "../lib/configCsv";
 
-type TierFilter = "ALL" | "FULFILLED" | "INFO_ONLY" | "INACTIVE";
+type TierFilter =
+  | "ALL"
+  | "FULFILLED"
+  | "INFO_ONLY"
+  | "INACTIVE"
+  | "NO_REQUIREMENTS"
+  | "HIDDEN";
 
 const TIER_FILTER_OPTIONS: Array<{ value: TierFilter; label: string }> = [
   { value: "ALL", label: "All" },
-  { value: "FULFILLED", label: "Fulfilled" },
-  { value: "INFO_ONLY", label: "Info only" },
-  { value: "INACTIVE", label: "Inactive" },
+  { value: "FULFILLED", label: "Website · Fulfilled" },
+  { value: "INFO_ONLY", label: "Website · Info only" },
+  { value: "INACTIVE", label: "Not on website" },
+  { value: "NO_REQUIREMENTS", label: "No requirements" },
+  { value: "HIDDEN", label: "Hidden in CRM" },
 ];
+
+/** Plain-language names for the website fields an active row still needs. */
+const WEBSITE_FIELD_LABELS: Record<string, string> = {
+  visaType: "Visa type",
+  region: "Region",
+  tier: "Tier",
+  validityDays: "Validity days",
+  stayDays: "Stay days",
+  entry: "Entry",
+  governmentFeeInr: "Government fee",
+  serviceFeeInr: "Service fee",
+  processingDays: "Processing days",
+};
 
 const TIER_BADGE_CLASSES: Record<CountryTier, string> = {
   FULFILLED: "bg-emerald-100 text-emerald-900",
@@ -53,7 +75,7 @@ function parsePositiveInt(rawValue: string): number | null {
   return parsed;
 }
 
-function sortCatalog(products: CountryProduct[]): CountryProduct[] {
+function sortCatalog(products: CountryConfigEntry[]): CountryConfigEntry[] {
   return [...products].sort((leftProduct, rightProduct) => {
     if (leftProduct.active !== rightProduct.active) {
       return leftProduct.active ? -1 : 1;
@@ -65,7 +87,7 @@ function sortCatalog(products: CountryProduct[]): CountryProduct[] {
 export function ConfigPage() {
   const { idToken } = useAuth();
   const queryClient = useQueryClient();
-  const [editingProduct, setEditingProduct] = useState<CountryProduct | null>(null);
+  const [editingProduct, setEditingProduct] = useState<CountryConfigEntry | null>(null);
   const [hasSuccessfulPut, setHasSuccessfulPut] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -105,7 +127,10 @@ export function ConfigPage() {
   }
 
   const products = countriesQuery.data ?? [];
-  const awaitingReviewCount = products.filter((product) => !product.active).length;
+  const onWebsiteCount = products.filter((product) => product.active).length;
+  const withoutRequirementsCount = products.filter(
+    (product) => product.requiredDocuments.length === 0,
+  ).length;
   const showSeedButton = !hasSuccessfulPut;
 
   const filteredProducts = useMemo(() => {
@@ -115,6 +140,10 @@ export function ConfigPage() {
         return false;
       }
       if (selectedTierFilter === "INACTIVE" && countryProduct.active) return false;
+      if (selectedTierFilter === "NO_REQUIREMENTS" && countryProduct.requiredDocuments.length > 0) {
+        return false;
+      }
+      if (selectedTierFilter === "HIDDEN" && !countryProduct.hidden) return false;
       if (selectedTierFilter === "FULFILLED") {
         if (!countryProduct.active || countryProduct.tier !== "FULFILLED") return false;
       }
@@ -131,12 +160,17 @@ export function ConfigPage() {
   }, [products, searchQuery, selectedRegion, selectedTierFilter]);
 
   const putMutation = useMutation({
-    mutationFn: (countryProduct: CountryProduct) =>
+    mutationFn: (countryProduct: CountryConfigEntry) =>
       adminApi.putCountry(idToken!, countryProduct),
-    onSuccess: () => {
+    onSuccess: (savedEntry) => {
       setHasSuccessfulPut(true);
       setEditingProduct(null);
-      setToastMessage("Live immediately for new applications");
+      const stampedCaseCount = savedEntry.stampedCaseCount ?? 0;
+      setToastMessage(
+        stampedCaseCount > 0
+          ? `Saved. Live now for the CRM and website. Checklist added to ${stampedCaseCount} open case${stampedCaseCount === 1 ? "" : "s"}.`
+          : "Saved. Live now for the CRM and website.",
+      );
       invalidateCountryCatalog();
     },
     onError: (error) =>
@@ -163,13 +197,19 @@ export function ConfigPage() {
         <div>
           <h1 className="text-3xl font-bold">Country config</h1>
           <p className="mt-1 text-ink-soft">
-            Fees, timelines, and required documents.
-            {awaitingReviewCount > 0 && (
-              <span className="ml-2 font-medium text-amber-800">
-                {awaitingReviewCount} awaiting review
-              </span>
-            )}
+            The one country list for the CRM and the website: names, required documents, fees and
+            timelines.
           </p>
+          {products.length > 0 && (
+            <p className="mt-1 text-sm text-ink-soft">
+              {products.length} countries · {onWebsiteCount} on website
+              {withoutRequirementsCount > 0 && (
+                <span className="ml-1 font-medium text-amber-800">
+                  · {withoutRequirementsCount} without requirements
+                </span>
+              )}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <button
@@ -260,11 +300,7 @@ export function ConfigPage() {
           {TIER_FILTER_OPTIONS.map((tierOption) => (
             <FilterChip
               key={tierOption.value}
-              label={
-                tierOption.value === "INACTIVE" && awaitingReviewCount > 0
-                  ? `${tierOption.label} (${awaitingReviewCount} awaiting review)`
-                  : tierOption.label
-              }
+              label={tierOption.label}
               isActive={selectedTierFilter === tierOption.value}
               onSelect={() => setSelectedTierFilter(tierOption.value)}
             />
@@ -291,16 +327,17 @@ export function ConfigPage() {
                 <th className="px-4 py-3 font-medium">Visa type</th>
                 <th className="px-4 py-3 font-medium">Fees</th>
                 <th className="px-4 py-3 font-medium">Processing</th>
-                <th className="px-4 py-3 font-medium">Active</th>
+                <th className="px-4 py-3 font-medium">Documents</th>
+                <th className="px-4 py-3 font-medium">Website</th>
                 <th className="px-4 py-3 font-medium" />
               </tr>
             </thead>
             <tbody>
               {filteredProducts.map((countryProduct) => (
                 <tr
-                  key={countryProduct.productCode}
+                  key={`${countryProduct.countryCode}#${countryProduct.productCode}`}
                   className={`border-b border-line last:border-0 ${
-                    countryProduct.active ? "" : "bg-amber-50/60"
+                    countryProduct.hidden ? "text-ink-soft" : ""
                   }`}
                 >
                   <td className="px-4 py-3 font-medium">
@@ -308,26 +345,49 @@ export function ConfigPage() {
                     <span className="ml-2 mrz text-[10px] text-ink-soft">
                       {countryProduct.countryCode}
                     </span>
+                    {countryProduct.hidden && (
+                      <span className="ml-2 rounded-full bg-mist px-2 py-0.5 text-[10px] font-semibold text-ink-soft">
+                        Hidden
+                      </span>
+                    )}
                   </td>
-                  <td className="px-4 py-3 text-ink-soft">{countryProduct.region}</td>
+                  <td className="px-4 py-3 text-ink-soft">{countryProduct.region ?? "—"}</td>
                   <td className="px-4 py-3">
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${TIER_BADGE_CLASSES[countryProduct.tier]}`}
-                    >
-                      {countryProduct.tier}
-                    </span>
+                    {countryProduct.tier === undefined ? (
+                      "—"
+                    ) : (
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${TIER_BADGE_CLASSES[countryProduct.tier]}`}
+                      >
+                        {countryProduct.tier}
+                      </span>
+                    )}
                   </td>
-                  <td className="px-4 py-3 text-xs">{countryProduct.visaType}</td>
+                  <td className="px-4 py-3 text-xs">{countryProduct.visaType ?? "—"}</td>
                   <td className="px-4 py-3">
-                    ₹{countryProduct.governmentFeeInr} + ₹{countryProduct.serviceFeeInr}
+                    {countryProduct.governmentFeeInr === undefined &&
+                    countryProduct.serviceFeeInr === undefined
+                      ? "—"
+                      : `₹${countryProduct.governmentFeeInr ?? "—"} + ₹${countryProduct.serviceFeeInr ?? "—"}`}
                   </td>
-                  <td className="px-4 py-3">{countryProduct.processingDays}d</td>
+                  <td className="px-4 py-3">
+                    {countryProduct.processingDays === undefined ? "—" : `${countryProduct.processingDays}d`}
+                  </td>
+                  <td
+                    className={`px-4 py-3 ${
+                      countryProduct.requiredDocuments.length === 0 ? "text-amber-800" : ""
+                    }`}
+                  >
+                    {countryProduct.requiredDocuments.length === 0
+                      ? "None yet"
+                      : countryProduct.requiredDocuments.length}
+                  </td>
                   <td className="px-4 py-3">
                     <span
                       className={`inline-block h-2.5 w-2.5 rounded-full ${
                         countryProduct.active ? "bg-emerald-500" : "bg-ink-soft/40"
                       }`}
-                      title={countryProduct.active ? "Active" : "Inactive"}
+                      title={countryProduct.active ? "On website" : "Not on website"}
                     />
                   </td>
                   <td className="px-4 py-3 text-right">
@@ -351,7 +411,7 @@ export function ConfigPage() {
               ))}
               {filteredProducts.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-ink-soft">
+                  <td colSpan={9} className="px-4 py-10 text-center text-ink-soft">
                     No countries match these filters.
                   </td>
                 </tr>
@@ -370,15 +430,33 @@ export function ConfigPage() {
           onChange={setEditingProduct}
           onSave={() => {
             setFormError(null);
+            if (editingProduct.countryName.trim().length === 0) {
+              setFormError("Enter a country name.");
+              return;
+            }
+            const missingFields = missingWebsiteFields(editingProduct);
+            if (editingProduct.active && missingFields.length > 0) {
+              setFormError(
+                `To show this country on the website, fill in: ${missingFields
+                  .map((fieldName) => WEBSITE_FIELD_LABELS[fieldName] ?? fieldName)
+                  .join(", ")}. Or untick "On website".`,
+              );
+              return;
+            }
+            if (editingProduct.active && editingProduct.hidden) {
+              setFormError('A country on the website cannot be hidden in the CRM. Untick one of them.');
+              return;
+            }
+            // Blank fields are allowed on a country that is not on the website.
             const feeValues = [
               editingProduct.governmentFeeInr,
               editingProduct.serviceFeeInr,
-            ];
+            ].filter((value): value is number => value !== undefined);
             const dayValues = [
               editingProduct.processingDays,
               editingProduct.stayDays,
               editingProduct.validityDays,
-            ];
+            ].filter((value): value is number => value !== undefined);
             if (
               feeValues.some(
                 (value) => !Number.isFinite(value) || Number.isNaN(value) || value < 0,
@@ -396,8 +474,8 @@ export function ConfigPage() {
               return;
             }
             if (
-              editingProduct.active &&
               editingProduct.tier === "FULFILLED" &&
+              missingFields.length === 0 &&
               editingProduct.requiredDocuments.length === 0
             ) {
               setFormError(
@@ -518,17 +596,22 @@ function ConfigEditDrawer({
   onChange,
   onSave,
 }: {
-  countryProduct: CountryProduct;
+  countryProduct: CountryConfigEntry;
   formError: string | null;
   isSaving: boolean;
   onClose: () => void;
-  onChange: (countryProduct: CountryProduct) => void;
+  onChange: (countryProduct: CountryConfigEntry) => void;
   onSave: () => void;
 }) {
+  /** A blank number field means "not set": allowed until the country goes on the website. */
   function updateFeeField(
     fieldName: "governmentFeeInr" | "serviceFeeInr",
     rawValue: string,
   ): void {
+    if (rawValue.trim() === "") {
+      onChange({ ...countryProduct, [fieldName]: undefined });
+      return;
+    }
     const parsedValue = parseNonNegativeInt(rawValue);
     onChange({
       ...countryProduct,
@@ -540,6 +623,10 @@ function ConfigEditDrawer({
     fieldName: "processingDays" | "stayDays" | "validityDays",
     rawValue: string,
   ): void {
+    if (rawValue.trim() === "") {
+      onChange({ ...countryProduct, [fieldName]: undefined });
+      return;
+    }
     const parsedValue = parsePositiveInt(rawValue);
     onChange({
       ...countryProduct,
@@ -611,17 +698,49 @@ function ConfigEditDrawer({
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
           <label className="block">
+            <span className="mb-1 block text-sm font-medium">Country name</span>
+            <input
+              type="text"
+              className={inputClasses}
+              value={countryProduct.countryName}
+              onChange={(changeEvent) =>
+                onChange({ ...countryProduct, countryName: changeEvent.target.value })
+              }
+            />
+            <span className="mt-1 block text-xs text-ink-soft">
+              Shown in the CRM case pickers, emails and on the website.
+            </span>
+          </label>
+
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={countryProduct.hidden}
+              onChange={(changeEvent) =>
+                onChange({ ...countryProduct, hidden: changeEvent.target.checked })
+              }
+            />
+            Hidden in CRM (leave out of the New case country list)
+          </label>
+
+          <p className="rounded-xl bg-mist px-3 py-2 text-xs text-ink-soft">
+            The fields below are needed only to show the country on the website. Leave them blank
+            for a CRM-only country.
+          </p>
+
+          <label className="block">
             <span className="mb-1 block text-sm font-medium">Region</span>
             <select
               className={inputClasses}
-              value={countryProduct.region}
+              value={countryProduct.region ?? ""}
               onChange={(changeEvent) =>
                 onChange({
                   ...countryProduct,
-                  region: changeEvent.target.value as Region,
+                  region: (changeEvent.target.value || undefined) as Region | undefined,
                 })
               }
             >
+              <option value="">—</option>
               {REGIONS.map((region) => (
                 <option key={region} value={region}>
                   {region}
@@ -634,14 +753,15 @@ function ConfigEditDrawer({
             <span className="mb-1 block text-sm font-medium">Tier</span>
             <select
               className={inputClasses}
-              value={countryProduct.tier}
+              value={countryProduct.tier ?? ""}
               onChange={(changeEvent) =>
                 onChange({
                   ...countryProduct,
-                  tier: changeEvent.target.value as CountryTier,
+                  tier: (changeEvent.target.value || undefined) as CountryTier | undefined,
                 })
               }
             >
+              <option value="">—</option>
               {COUNTRY_TIERS.map((tier) => (
                 <option key={tier} value={tier}>
                   {tier}
@@ -654,19 +774,38 @@ function ConfigEditDrawer({
             <span className="mb-1 block text-sm font-medium">Visa type</span>
             <select
               className={inputClasses}
-              value={countryProduct.visaType}
+              value={countryProduct.visaType ?? ""}
               onChange={(changeEvent) =>
                 onChange({
                   ...countryProduct,
-                  visaType: changeEvent.target.value as VisaType,
+                  visaType: (changeEvent.target.value || undefined) as VisaType | undefined,
                 })
               }
             >
+              <option value="">—</option>
               {VISA_TYPES.map((visaType) => (
                 <option key={visaType} value={visaType}>
                   {visaType}
                 </option>
               ))}
+            </select>
+          </label>
+
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium">Entry</span>
+            <select
+              className={inputClasses}
+              value={countryProduct.entry ?? ""}
+              onChange={(changeEvent) =>
+                onChange({
+                  ...countryProduct,
+                  entry: (changeEvent.target.value || undefined) as "SINGLE" | "MULTIPLE" | undefined,
+                })
+              }
+            >
+              <option value="">—</option>
+              <option value="SINGLE">SINGLE</option>
+              <option value="MULTIPLE">MULTIPLE</option>
             </select>
           </label>
 
@@ -712,7 +851,7 @@ function ConfigEditDrawer({
                 min={fieldKind === "fee" ? 0 : 1}
                 step={1}
                 className={inputClasses}
-                value={countryProduct[fieldName]}
+                value={countryProduct[fieldName] ?? ""}
                 onChange={(changeEvent) =>
                   fieldKind === "fee"
                     ? updateFeeField(
@@ -830,7 +969,7 @@ function ConfigEditDrawer({
                 onChange({ ...countryProduct, active: changeEvent.target.checked })
               }
             />
-            Active (shown on marketing / portal)
+            On website (shown on marketing / portal)
           </label>
 
           {formError && (

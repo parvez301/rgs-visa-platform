@@ -2,7 +2,7 @@ import {
   NOTICE_CATEGORIES,
   NOTICE_SEVERITIES,
   NOTICE_STATUSES,
-  type CountryProduct,
+  type CountryConfigEntry,
   type Notice,
   type NoticeCategory,
   type NoticeInput,
@@ -16,7 +16,7 @@ const inputClasses =
 
 export interface NoticeEditorProps {
   notice: Notice | null;
-  countries: CountryProduct[];
+  countries: CountryConfigEntry[];
   isSaving: boolean;
   isDeleting: boolean;
   formError: string | null;

@@ -8,7 +8,8 @@
     "test": "vitest run",
     "import": "tsx src/cli.ts",
     "seed:status-email-templates": "tsx src/seedStatusEmailTemplatesCli.ts",
-    "migrate:country-documents-to-products": "tsx src/migrateCountryDocumentsToProductsCli.ts"
+    "migrate:country-documents-to-products": "tsx src/migrateCountryDocumentsToProductsCli.ts",
+    "migrate:db": "tsx src/applyDbMigrationsCli.ts"
   },
   "dependencies": {
     "@rgs/shared": "workspace:*",

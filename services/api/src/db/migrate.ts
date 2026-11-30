@@ -27,6 +27,10 @@ import {
   MIGRATION_FILENAME as PORTAL_LEADS_NOTICES_FILENAME,
   MIGRATION_SQL as PORTAL_LEADS_NOTICES_SQL,
 } from "./migrations/007_portal_leads_notices.js";
+import {
+  MIGRATION_FILENAME as COUNTRY_MASTER_FILENAME,
+  MIGRATION_SQL as COUNTRY_MASTER_SQL,
+} from "./migrations/008_country_master.js";
 
 const MIGRATIONS: ReadonlyArray<{ filename: string; sql: string }> = [
   { filename: CRM_LEDGER_FILENAME, sql: CRM_LEDGER_SQL },
@@ -36,6 +40,7 @@ const MIGRATIONS: ReadonlyArray<{ filename: string; sql: string }> = [
   { filename: CRM_COUNTRY_PRODUCTS_FILENAME, sql: CRM_COUNTRY_PRODUCTS_SQL },
   { filename: PORTAL_SOR_FILENAME, sql: PORTAL_SOR_SQL },
   { filename: PORTAL_LEADS_NOTICES_FILENAME, sql: PORTAL_LEADS_NOTICES_SQL },
+  { filename: COUNTRY_MASTER_FILENAME, sql: COUNTRY_MASTER_SQL },
 ];
 
 async function isMigrationApplied(sql: SqlClient, filename: string): Promise<boolean> {

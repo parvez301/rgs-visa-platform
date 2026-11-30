@@ -271,6 +271,8 @@ export interface DestinationCountryOption {
   countryCode: string;
   countryName: string;
   requiredDocuments: string[];
+  /** Hidden in Config: left out of the New case picker. Older API builds omit it. */
+  hidden?: boolean;
 }
 
 /** One raw-value group of the open review queue (server: reviewGroups.ts). */
