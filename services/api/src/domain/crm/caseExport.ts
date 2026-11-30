@@ -79,6 +79,7 @@ export async function buildCaseExportRows(
         totalInr: storedCase.totalInr,
         ...(storedCase.clientEmail !== undefined ? { clientEmail: storedCase.clientEmail } : {}),
         ...(storedCase.remarks !== undefined ? { remarks: storedCase.remarks } : {}),
+        passportCount: crm.passportCountOf(storedCase),
         applicantRefNo: crm.displayApplicantRef(storedCase.caseRef, storedCase.applicants.length, applicant),
         applicantName: crm.displayApplicantName(travellers, applicant),
         ...((applicant.passportNumber ?? travellers[applicant.travellerId]?.passportNumber) !== undefined

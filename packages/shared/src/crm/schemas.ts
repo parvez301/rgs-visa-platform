@@ -135,6 +135,12 @@ export const CrmCaseSchema = z
     groupName: z.string().trim().min(1).max(120).optional(),
     /** The client's address for status mail, typed by the desk (spec 2026-09-25 D3). */
     clientEmail: z.string().trim().email().optional(),
+    /**
+     * CRM-119: passports the desk holds or expects for this case. Absent means
+     * "one per applicant" (see `passportCountOf`); set it when the number
+     * differs (an old plus a new passport, or only some of a family's).
+     */
+    passportCount: z.number().int().min(0).max(99).optional(),
     lineItems: z.array(LineItemSchema).default([]),
     totalInr: z.number().int().nonnegative().default(0),
     /**
@@ -257,3 +263,8 @@ export const SetApplicantCourierBodySchema = z.object({
   trackingNumber: z.string().trim().max(60).nullable().optional(),
 });
 export type SetApplicantCourierBody = z.infer<typeof SetApplicantCourierBodySchema>;
+
+/** CRM-119: the stored passport count, or one per applicant when the desk has not set it. */
+export function passportCountOf(crmCase: Pick<CrmCase, "passportCount" | "applicants">): number {
+  return crmCase.passportCount ?? crmCase.applicants.length;
+}

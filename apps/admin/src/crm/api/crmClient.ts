@@ -139,6 +139,8 @@ export interface UpdateCaseDetailsBody {
   remarks?: string | null;
   groupName?: string | null;
   clientEmail?: string | null;
+  /** CRM-119; `null` returns to "one per applicant". */
+  passportCount?: number | null;
 }
 
 export interface UpdateApplicantBody {

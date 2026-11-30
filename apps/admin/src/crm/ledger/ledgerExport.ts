@@ -38,6 +38,7 @@ export const EXPORT_COLUMNS: readonly { header: string; value: (row: crm.CaseExp
   { header: "Custody", value: (row) => CUSTODY_LABELS[row.custody] },
   { header: "Outcome", value: (row) => OUTCOME_LABELS[row.outcome] },
   { header: "Tracking", value: (row) => row.trackingNumber ?? "" },
+  { header: "Passports", value: (row) => row.passportCount ?? "" },
   { header: "Total (INR)", value: (row) => row.totalInr },
   { header: "Client email", value: (row) => row.clientEmail ?? "" },
   { header: "Remarks", value: (row) => row.remarks ?? "" },

@@ -25,6 +25,8 @@ export interface CaseDraft {
   remarks: string;
   groupName: string;
   clientEmail: string;
+  /** CRM-119: "" means one per applicant (nothing stored). */
+  passportCount: string;
   applicants: ApplicantDraftRow[];
 }
 
@@ -44,6 +46,7 @@ export function draftFromCase(caseView: CaseView): CaseDraft {
     remarks: caseView.remarks ?? "",
     groupName: caseView.groupName ?? "",
     clientEmail: caseView.clientEmail ?? "",
+    passportCount: caseView.passportCount === undefined ? "" : String(caseView.passportCount),
     applicants: caseView.applicants.map((applicant) => ({
       applicantRef: applicant.applicantRef,
       fullName: caseView.travellers?.[applicant.travellerId]?.fullName ?? "",
@@ -69,7 +72,7 @@ const CLEARABLE_CASE_FIELDS = [
 ] as const;
 
 export function buildCaseDetailsPatch(original: CaseDraft, edited: CaseDraft): UpdateCaseDetailsBody {
-  const patch: Record<string, string | null> = {};
+  const patch: Record<string, string | number | null> = {};
   for (const fieldName of REQUIRED_CASE_FIELDS) {
     const editedValue = edited[fieldName].trim();
     if (editedValue !== original[fieldName].trim()) patch[fieldName] = editedValue;
@@ -78,6 +81,10 @@ export function buildCaseDetailsPatch(original: CaseDraft, edited: CaseDraft): U
     const editedValue = edited[fieldName].trim();
     if (editedValue === original[fieldName].trim()) continue;
     patch[fieldName] = editedValue === "" ? null : editedValue;
+  }
+  const editedPassportCount = edited.passportCount.trim();
+  if (editedPassportCount !== original.passportCount.trim()) {
+    patch.passportCount = editedPassportCount === "" ? null : Number(editedPassportCount);
   }
   return patch as UpdateCaseDetailsBody;
 }

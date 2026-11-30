@@ -204,6 +204,9 @@ export function EditCaseDrawer({ caseRecord, onClose }: EditCaseDrawerProps) {
     if (trimmedClientEmail !== "" && !EMAIL_PATTERN.test(trimmedClientEmail)) {
       return "Enter the client email as a full address.";
     }
+    if (caseDraft.passportCount.trim() !== "" && !/^\d{1,2}$/.test(caseDraft.passportCount.trim())) {
+      return "Enter the number of passports as a whole number from 0 to 99, or leave it blank.";
+    }
     const nameMissingIndex = caseDraft.applicants.findIndex((applicantRow) => applicantRow.fullName.trim() === "");
     if (nameMissingIndex !== -1) return `Applicant ${nameMissingIndex + 1} needs a name.`;
     return null;
@@ -463,6 +466,21 @@ export function EditCaseDrawer({ caseRecord, onClose }: EditCaseDrawerProps) {
               </label>
             </div>
           </fieldset>
+
+          <label className="flex flex-col gap-1 sm:w-1/2">
+            <span className={FIELD_LABEL_CLASS}>No. of passports</span>
+            <input
+              type="number"
+              min={0}
+              max={99}
+              step={1}
+              inputMode="numeric"
+              value={caseDraft.passportCount}
+              onChange={(changeEvent) => updateField("passportCount", changeEvent.target.value)}
+              placeholder={`${caseDraft.applicants.length} (one per applicant)`}
+              className={FIELD_CLASS}
+            />
+          </label>
 
           <fieldset className="flex flex-col gap-3">
             <legend className="mb-2 text-sm font-semibold text-ink">Applicants</legend>

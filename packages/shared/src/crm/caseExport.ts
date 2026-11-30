@@ -36,6 +36,8 @@ export const CaseExportRowSchema = z.object({
   totalInr: z.number(),
   clientEmail: z.string().optional(),
   remarks: z.string().optional(),
+  /** CRM-119: the case's passport count (one per applicant unless the desk set it). */
+  passportCount: z.number().int().nonnegative().optional(),
   applicantRefNo: z.string(),
   applicantName: z.string(),
   passportNumber: z.string().optional(),

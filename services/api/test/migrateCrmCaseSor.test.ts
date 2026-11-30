@@ -184,6 +184,7 @@ describe("applyMigrations 002_crm_case_sor", () => {
       "006_portal_sor.sql",
       "007_portal_leads_notices.sql",
       "008_country_master.sql",
+      "009_case_passport_count.sql",
     ]);
     await sql.end();
   });

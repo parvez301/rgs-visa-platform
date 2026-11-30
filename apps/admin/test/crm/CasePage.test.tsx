@@ -657,6 +657,21 @@ describe("CasePage", () => {
     );
   });
 
+  it("CRM-119: shows one passport per applicant by default and saves a typed count on Enter", async () => {
+    const { requestLog } = renderCasePage({ caseRecord: buildCase({}) });
+    const passportCountInput = await screen.findByLabelText("No. of passports");
+    expect(passportCountInput).toHaveValue(null);
+    expect(screen.getByText("One per applicant")).toBeInTheDocument();
+
+    fireEvent.change(passportCountInput, { target: { value: "3" } });
+    fireEvent.keyDown(passportCountInput, { key: "Enter" });
+    await waitFor(() =>
+      expect(
+        requestLog.find((request) => request.method === "PUT" && request.url.endsWith("/cases/case_1")),
+      ).toMatchObject({ body: { passportCount: 3 } }),
+    );
+  });
+
   it("does not write when the client email is unchanged on blur", async () => {
     const { requestLog } = renderCasePage({ caseRecord: buildCase({ clientEmail: "old@example.com" }) });
     const clientEmailInput = await screen.findByLabelText("Client email");

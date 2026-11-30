@@ -181,6 +181,8 @@ export interface UpdateCaseDetailsInput {
   remarks?: string | null;
   groupName?: string | null;
   clientEmail?: string | null;
+  /** CRM-119; `null` returns to "one per applicant". */
+  passportCount?: number | null;
 }
 
 /**
@@ -204,6 +206,7 @@ const EDITABLE_CASE_FIELDS = [
   "remarks",
   "groupName",
   "clientEmail",
+  "passportCount",
 ] as const satisfies readonly (keyof UpdateCaseDetailsInput & keyof crm.CrmCase)[];
 type EditableCaseField = (typeof EDITABLE_CASE_FIELDS)[number];
 

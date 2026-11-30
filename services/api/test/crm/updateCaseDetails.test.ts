@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { crm } from "@rgs/shared";
+import { readCaseOrThrow } from "../../src/domain/crm/caseStore";
 import { createCase, updateCaseDetails } from "../../src/domain/crm/cases";
 import { createPartner } from "../../src/domain/crm/partners";
 import { upsertTraveller } from "../../src/domain/crm/travellers";
@@ -358,5 +360,32 @@ describe("updateCaseDetails — every stage, every field", () => {
     await expect(
       updateCaseDetails(context, TENANT_ID, seeded.caseId, { caseType: "VISA" }, ACTOR),
     ).rejects.toMatchObject({ statusCode: 400 });
+  });
+});
+
+describe("updateCaseDetails passport count (CRM-119)", () => {
+  it("defaults to one per applicant, stores a set count, and clears back with null", async () => {
+    const context = await buildTestContext();
+    const seeded = await seedOneCase(context);
+    expect(seeded.passportCount).toBeUndefined();
+    expect(crm.passportCountOf(seeded)).toBe(1);
+
+    const withCount = await updateCaseDetails(context, TENANT_ID, seeded.caseId, { passportCount: 2 }, ACTOR);
+    expect(withCount.passportCount).toBe(2);
+    expect((await readCaseOrThrow(context, TENANT_ID, seeded.caseId)).passportCount).toBe(2);
+    const events = await listCaseEvents(context, TENANT_ID, seeded.caseId);
+    expect(events.some((event) => event.meta["changedFields"] === "passportCount")).toBe(true);
+
+    const cleared = await updateCaseDetails(context, TENANT_ID, seeded.caseId, { passportCount: null }, ACTOR);
+    expect(cleared.passportCount).toBeUndefined();
+    expect(crm.passportCountOf(await readCaseOrThrow(context, TENANT_ID, seeded.caseId))).toBe(1);
+  });
+
+  it("refuses a negative count", async () => {
+    const context = await buildTestContext();
+    const seeded = await seedOneCase(context);
+    await expect(
+      updateCaseDetails(context, TENANT_ID, seeded.caseId, { passportCount: -1 }, ACTOR),
+    ).rejects.toThrow();
   });
 });

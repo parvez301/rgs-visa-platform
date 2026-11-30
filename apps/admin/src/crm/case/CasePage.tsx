@@ -304,6 +304,69 @@ function CaseSection({
   );
 }
 
+/**
+ * CRM-119: the passports the desk holds or expects. Blank shows (and means)
+ * one per applicant; a typed number is saved on Enter or when focus leaves.
+ * Clearing the box returns the case to one per applicant.
+ */
+function PassportCountControl({
+  storedPassportCount,
+  applicantCount,
+  onCommit,
+}: {
+  storedPassportCount: number | undefined;
+  applicantCount: number;
+  onCommit: (passportCount: number | null) => void;
+}) {
+  const storedText = storedPassportCount === undefined ? "" : String(storedPassportCount);
+  const [draftText, setDraftText] = useState(storedText);
+  const [lastStoredText, setLastStoredText] = useState(storedText);
+  const [problemMessage, setProblemMessage] = useState<string | null>(null);
+  // A save elsewhere (or a refetch) moves the stored value: follow it.
+  if (storedText !== lastStoredText) {
+    setLastStoredText(storedText);
+    setDraftText(storedText);
+  }
+
+  function commitDraft() {
+    const trimmedText = draftText.trim();
+    if (trimmedText === storedText) return;
+    if (trimmedText !== "" && !/^\d{1,2}$/.test(trimmedText)) {
+      setProblemMessage("Whole number, 0 to 99");
+      return;
+    }
+    setProblemMessage(null);
+    onCommit(trimmedText === "" ? null : Number(trimmedText));
+  }
+
+  return (
+    <span className="flex flex-col gap-1">
+      <input
+        type="number"
+        aria-label="No. of passports"
+        min={0}
+        max={99}
+        step={1}
+        inputMode="numeric"
+        value={draftText}
+        placeholder={String(applicantCount)}
+        onChange={(changeEvent) => setDraftText(changeEvent.target.value)}
+        onBlur={commitDraft}
+        onKeyDown={(keyEvent) => {
+          if (keyEvent.key === "Enter") {
+            keyEvent.preventDefault();
+            commitDraft();
+          }
+        }}
+        className={`${INPUT_CLASS} w-24`}
+      />
+      <span className="text-xs text-ink-soft">
+        {problemMessage ?? (storedPassportCount === undefined ? "One per applicant" : `${applicantCount} applicant${applicantCount === 1 ? "" : "s"}`)}
+      </span>
+    </span>
+  );
+}
+
 function CaseField({ fieldKey, label, children }: { fieldKey: string; label: string; children: ReactNode }) {
   return (
     <div data-testid={`case-field-${fieldKey}`} className="flex flex-col gap-1">
@@ -483,6 +546,17 @@ function CaseContextFields({
               errorMessage={clientEmailErrorMessage}
               onCommit={onCommitClientEmail}
             />
+          </CaseField>
+          <CaseField fieldKey="passportCount" label="No. of passports">
+            {canWriteCrm ? (
+              <PassportCountControl
+                storedPassportCount={caseRecord.passportCount}
+                applicantCount={caseRecord.applicants.length}
+                onCommit={(passportCount) => onCommitDetails({ passportCount })}
+              />
+            ) : (
+              crm.passportCountOf(caseRecord)
+            )}
           </CaseField>
           <CaseField fieldKey="visaType" label="Visa type">
             <select

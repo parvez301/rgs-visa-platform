@@ -16,6 +16,7 @@ const ORIGINAL_DRAFT: CaseDraft = {
   remarks: "call first",
   groupName: "",
   clientEmail: "",
+  passportCount: "",
   applicants: [
     { applicantRef: "A1", fullName: "ANIL SHARMA", passportNumber: "P1111111", refNo: "" },
     { applicantRef: "A2", fullName: "SITA SHARMA", passportNumber: "", refNo: "" },
@@ -62,5 +63,22 @@ describe("planApplicantChanges", () => {
       applicants: [{ applicantRef: "A1", fullName: "ANIL SHARMA", passportNumber: "", refNo: "" }],
     });
     expect(plan.updates).toEqual([{ applicantRef: "A1", body: { passportNumber: null, refNo: null } }]);
+  });
+});
+
+describe("buildCaseDetailsPatch passport count (CRM-119)", () => {
+  it("sends a typed count as a number", () => {
+    expect(buildCaseDetailsPatch(ORIGINAL_DRAFT, { ...ORIGINAL_DRAFT, passportCount: " 3 " })).toEqual({
+      passportCount: 3,
+    });
+  });
+
+  it("sends null when the count is cleared back to one per applicant", () => {
+    const withCount = { ...ORIGINAL_DRAFT, passportCount: "3" };
+    expect(buildCaseDetailsPatch(withCount, { ...withCount, passportCount: "" })).toEqual({ passportCount: null });
+  });
+
+  it("sends nothing when the count did not change", () => {
+    expect(buildCaseDetailsPatch(ORIGINAL_DRAFT, { ...ORIGINAL_DRAFT })).toEqual({});
   });
 });

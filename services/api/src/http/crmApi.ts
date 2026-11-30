@@ -143,6 +143,7 @@ const UpdateCaseDetailsBody = z.object({
   remarks: z.string().trim().min(1).max(2000).nullable().optional(),
   groupName: z.string().trim().min(1).max(120).nullable().optional(),
   clientEmail: z.string().trim().email().nullable().optional(),
+  passportCount: z.number().int().min(0).max(99).nullable().optional(),
 });
 
 const UpdateApplicantBody = z.object({

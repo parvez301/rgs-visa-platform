@@ -73,7 +73,7 @@ insert into crm_cases (
   remarks, client_email, line_items, total_inr, document_checklist,
   watchdog_overrides, muted_rules, snoozed_until, source_sheet, source_row,
   legacy_raw, created_at, updated_at, created_by_email, applicant_summary,
-  search_text
+  search_text, passport_count
 ) values (
   $1, $2, $3, $4, $5, $6,
   $7, $8, $9, $10, $11, $12,
@@ -82,7 +82,7 @@ insert into crm_cases (
   $20, $21, $22::jsonb, $23, $24::jsonb,
   $25::jsonb, $26::jsonb, $27::timestamptz, $28, $29,
   $30::jsonb, $31::timestamptz, $32::timestamptz, $33, $34::jsonb,
-  $35
+  $35, $36
 )
 on conflict (tenant_id, case_id) do update set
   case_ref = excluded.case_ref,
@@ -117,7 +117,8 @@ on conflict (tenant_id, case_id) do update set
   updated_at = excluded.updated_at,
   created_by_email = excluded.created_by_email,
   applicant_summary = excluded.applicant_summary,
-  search_text = excluded.search_text`;
+  search_text = excluded.search_text,
+  passport_count = excluded.passport_count`;
 
 const INSERT_APPLICANT_SQL = `
 insert into crm_applicants (
@@ -207,6 +208,7 @@ export async function writeCasePostgres(
       // case can never persist a roll-up that disagrees with its applicants.
       JSON.stringify(crm.summariseApplicants(applicants)),
       orNull(searchText),
+      orNull(crmCase.passportCount),
     ]);
 
     // Replace the applicant set rather than upserting by index. The
@@ -272,6 +274,7 @@ const CASE_COLUMNS: ReadonlyArray<readonly [string, string]> = [
   ["createdAt", "created_at"],
   ["updatedAt", "updated_at"],
   ["createdByEmail", "created_by_email"],
+  ["passportCount", "passport_count"],
 ];
 
 const APPLICANT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
@@ -305,7 +308,7 @@ select
   -- Phase A rows (migration 001 only) have no created_at: fall back to updated_at.
   ${isoTimestampSql("coalesce(created_at, updated_at)")} as created_at,
   ${isoTimestampSql("updated_at")} as updated_at,
-  created_by_email
+  created_by_email, passport_count
 from crm_cases
 where tenant_id = $1 and case_id = $2`;
 
