@@ -60,12 +60,15 @@ describe("legacy docsRequired attributes", () => {
 });
 
 describe("destination picker", () => {
-  it("still omits inactive countries from the destination picker", async () => {
+  // CRM-101: the desk can open a case for any country, including one that is
+  // inactive in Config (not sold on marketing). The old rule hid it.
+  it("keeps an inactive country in the destination picker, under its Config name", async () => {
     const context = await buildTestContext();
     await upsertCountryProduct(context, ADMIN_ID, ADMIN_EMAIL, { ...seedUae, active: false });
 
     const destinations = await listDestinationCountries(context);
-    expect(destinations.some((destination) => destination.countryCode === "AE")).toBe(false);
+    const uaeDestination = destinations.find((destination) => destination.countryCode === "AE");
+    expect(uaeDestination?.countryName).toBe(seedUae.countryName);
   });
 });
 
